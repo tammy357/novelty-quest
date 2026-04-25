@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 
 type Status = "red" | "amber" | "green";
 
-const status: Status = "amber";
+const status = "amber" as Status;
 
 const config = {
   red: { label: "Saturated", desc: "Heavily explored space — 2,341 priors.", color: "signal-red", grad: "var(--gradient-signal-r)", score: 18 },
