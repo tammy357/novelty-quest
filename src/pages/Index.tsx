@@ -6,8 +6,8 @@ import { NoveltySignal } from "@/components/dashboard/NoveltySignal";
 import { ExperimentalProtocol } from "@/components/dashboard/ExperimentalProtocol";
 import { BudgetTable } from "@/components/dashboard/BudgetTable";
 import { GanttChart } from "@/components/dashboard/GanttChart";
-import { searchResearch } from "@/lib/tavily";
-import { synthesizePlan } from "@/lib/planner";
+import { fetchResearchBundle } from "@/lib/api/research";
+import type { BudgetItem, ProtocolStep, TimelineTask } from "@/types/research";
 
 const Index = () => {
   const [isSearching, setIsSearching] = useState(false);
@@ -17,9 +17,9 @@ const Index = () => {
     papers: { title: string; url: string }[];
   }>({ score: 0, papers: [] });
 
-  const [protocolSteps, setProtocolSteps] = useState<any[]>([]);
-  const [budgetItems, setBudgetItems] = useState<any[]>([]);
-  const [timelineTasks, setTimelineTasks] = useState<any[]>([]);
+  const [protocolSteps, setProtocolSteps] = useState<ProtocolStep[]>([]);
+  const [budgetItems, setBudgetItems] = useState<BudgetItem[]>([]);
+  const [timelineTasks, setTimelineTasks] = useState<TimelineTask[]>([]);
 
   const handleSearch = async (hypothesis: string) => {
     setIsSearching(true);
@@ -29,24 +29,16 @@ const Index = () => {
     setTimelineTasks([]);
 
     try {
-      // 1. Tavily Search
-      const results = await searchResearch(hypothesis);
-      const calculatedScore = results.length > 0 ? Math.min(40 + (results.length * 5), 98) : 0;
-      
-      setNoveltyData({
-        score: calculatedScore,
-        papers: results.map((r: any) => ({ title: r.title, url: r.url }))
-      });
+      const bundle = await fetchResearchBundle({ hypothesis });
 
-      // 2. Gemini Synthesis
-      const plan = await synthesizePlan(hypothesis, results);
-      
-      if (plan && typeof plan === 'object') {
-        setProtocolSteps(plan.protocol || []);
-        setBudgetItems(plan.budget || []);
-        setTimelineTasks(plan.timeline || []);
-        console.log("✅ DASHBOARD SYNTHESIS COMPLETE");
-      }
+      setNoveltyData({
+        score: bundle.score,
+        papers: bundle.papers,
+      });
+      setProtocolSteps(bundle.protocol);
+      setBudgetItems(bundle.budget);
+      setTimelineTasks(bundle.timeline);
+      console.log("✅ DASHBOARD SYNTHESIS COMPLETE");
 
     } catch (error) {
       console.error("❌ SEARCH ERROR:", error);

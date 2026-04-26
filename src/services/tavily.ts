@@ -1,12 +1,6 @@
-import { tavily } from "@tavily/core";
-
-// Use a Vite-compatible env variable
-const tvly = tavily({ apiKey: import.meta.env.VITE_TAVILY_API_KEY });
+import { fetchResearchBundle } from "@/lib/api/research";
 
 export async function searchLiterature(hypothesis: string) {
-  return await tvly.search(hypothesis, {
-    searchDepth: "advanced",
-    includeDomains: ["arxiv.org", "semanticscholar.org", "nature.com"],
-    maxResults: 5
-  });
+  const bundle = await fetchResearchBundle({ hypothesis });
+  return bundle.papers;
 }
