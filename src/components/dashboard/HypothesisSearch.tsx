@@ -1,4 +1,4 @@
-import { ArrowRight, Command, Sparkles, Wand2 } from "lucide-react";
+import { ArrowRight, Command, Sparkles, Wand2, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 const PLACEHOLDER = "What if defective Cu-Zn interfaces lower the activation barrier for CO₂ → methanol below 0.4 eV?";
@@ -10,7 +10,13 @@ const SUGGESTIONS = [
   "Adversarial review",
 ];
 
-export const HypothesisSearch = () => {
+// 1. Define the Interface to fix the Index.tsx error
+interface HypothesisSearchProps {
+  onSearch: (hypothesis: string) => void;
+  isLoading: boolean;
+}
+
+export const HypothesisSearch = ({ onSearch, isLoading }: HypothesisSearchProps) => {
   const [value, setValue] = useState("");
   const [typed, setTyped] = useState("");
 
@@ -25,6 +31,14 @@ export const HypothesisSearch = () => {
     return () => clearInterval(id);
   }, [value]);
 
+  // 2. Handle the Submission
+  const handleSubmit = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (value.trim() && !isLoading) {
+      onSearch(value);
+    }
+  };
+
   return (
     <section className="relative">
       <div className="flex items-baseline justify-between mb-3">
@@ -34,19 +48,19 @@ export const HypothesisSearch = () => {
           <span className="font-mono text-[10px] text-muted-foreground">RX-2207 / iteration 14</span>
         </div>
         <div className="flex items-center gap-1.5">
-          <span className="signal-dot text-signal-green animate-pulse-signal" />
-          <span className="font-mono text-[10px] text-muted-foreground">agent online</span>
+          <span className={`signal-dot ${isLoading ? 'bg-amber-500 animate-pulse' : 'bg-signal-green animate-pulse-signal'}`} />
+          <span className="font-mono text-[10px] text-muted-foreground">
+            {isLoading ? "agent researching..." : "agent online"}
+          </span>
         </div>
       </div>
 
       <div className="relative paper-card overflow-hidden">
-        {/* corner crops */}
         <span className="absolute top-2 left-2 h-3 w-3 border-t border-l border-ink/40" />
         <span className="absolute top-2 right-2 h-3 w-3 border-t border-r border-ink/40" />
         <span className="absolute bottom-2 left-2 h-3 w-3 border-b border-l border-ink/40" />
         <span className="absolute bottom-2 right-2 h-3 w-3 border-b border-r border-ink/40" />
 
-        {/* scanline */}
         <div className="absolute inset-0 scanline pointer-events-none opacity-60" />
 
         <div className="relative px-8 pt-7 pb-6">
@@ -61,9 +75,10 @@ export const HypothesisSearch = () => {
             <textarea
               value={value}
               onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && handleSubmit()}
               rows={2}
-              placeholder=""
-              className="w-full resize-none bg-transparent font-display text-3xl md:text-[2.4rem] leading-[1.15] text-ink placeholder:text-muted-foreground/60 focus:outline-none"
+              disabled={isLoading}
+              className="w-full resize-none bg-transparent font-display text-3xl md:text-[2.4rem] leading-[1.15] text-ink placeholder:text-muted-foreground/60 focus:outline-none disabled:opacity-50"
             />
             {!value && (
               <div className="pointer-events-none absolute inset-0 font-display text-3xl md:text-[2.4rem] leading-[1.15] text-ink-soft/70">
@@ -77,18 +92,35 @@ export const HypothesisSearch = () => {
             <div className="flex items-center gap-2 flex-wrap">
               <Sparkles className="h-3 w-3 text-muted-foreground" />
               {SUGGESTIONS.map((s) => (
-                <button
-                  key={s}
-                  className="px-2.5 py-1 rounded-sm bg-secondary border border-border hover:border-primary/50 hover:bg-primary/5 font-mono text-[10px] uppercase tracking-wider text-ink-soft transition-colors"
-                >
-                  {s}
-                </button>
-              ))}
+  <button
+    key={s}
+    onClick={() => {
+      // 1. Set the value so the user sees the text change
+      setValue(s); 
+      // 2. Immediately trigger the search with the specialized instruction
+      onSearch(`${value || PLACEHOLDER} (Requirement: ${s})`);
+    }}
+    disabled={isLoading}
+    className="px-2.5 py-1 rounded-sm bg-secondary border border-border hover:border-primary/50 hover:bg-primary/5 font-mono text-[10px] uppercase tracking-wider text-ink-soft transition-colors disabled:opacity-50"
+  >
+    {s}
+  </button>
+))}
             </div>
 
-            <button className="group flex items-center gap-2 px-4 py-2 bg-ink text-paper rounded-sm hover:bg-primary transition-colors">
-              <span className="font-mono text-[11px] uppercase tracking-[0.18em]">Run inquiry</span>
-              <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+            <button 
+              onClick={() => handleSubmit()}
+              disabled={isLoading || !value.trim()}
+              className="group flex items-center gap-2 px-4 py-2 bg-ink text-paper rounded-sm hover:bg-primary transition-colors disabled:bg-muted-foreground disabled:cursor-not-allowed"
+            >
+              <span className="font-mono text-[11px] uppercase tracking-[0.18em]">
+                {isLoading ? "Searching..." : "Run inquiry"}
+              </span>
+              {isLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+              )}
               <span className="ml-1 flex items-center gap-0.5 font-mono text-[10px] opacity-60 border-l border-paper/30 pl-2">
                 <Command className="h-2.5 w-2.5" /> ↵
               </span>

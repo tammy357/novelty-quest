@@ -1,26 +1,52 @@
-import { Check, ChevronRight, CircleDot, Clock, FlaskConical } from "lucide-react";
+import { ChevronRight, CircleDot, Clock, FlaskConical } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type Step = {
-  n: string;
+// 1. Updated interface to match the exact JSON structure from planner.ts
+interface AIProtocolStep {
   title: string;
   detail: string;
   duration: string;
+  technique: string;
+}
+
+interface ExperimentalProtocolProps {
+  steps?: AIProtocolStep[];
+  isLoading?: boolean; // FIX: Added this to clear the TypeScript error in Index.tsx
+}
+
+type Step = AIProtocolStep & {
+  n: string;
   status: "done" | "active" | "pending";
-  technique?: string;
 };
 
-const steps: Step[] = [
-  { n: "01", title: "Substrate preparation", detail: "Anneal Cu(111) wafer at 873 K, 4 h. Confirm terrace width via STM.", duration: "5h", status: "done", technique: "STM / LEED" },
-  { n: "02", title: "Defect introduction", detail: "Ar⁺ sputter @ 1 keV; target vacancy density 0.04 ML.", duration: "45m", status: "done", technique: "XPS" },
-  { n: "03", title: "Zn co-deposition", detail: "PVD Zn @ 0.2 Å/s, sample at 423 K. Stop at θ_Zn = 0.18 ML.", duration: "1h 20m", status: "active", technique: "QCM + AES" },
-  { n: "04", title: "CO₂ exposure & DRIFTS", detail: "Pulse 50 mbar CO₂/H₂ (1:3), record IR every 30 s for 6 h.", duration: "6h", status: "pending", technique: "DRIFTS" },
-  { n: "05", title: "Methanol quantification", detail: "Online GC-MS sampling, baseline-correct against blank Cu reference.", duration: "ongoing", status: "pending", technique: "GC-MS" },
-];
+export const ExperimentalProtocol = ({ steps = [], isLoading }: ExperimentalProtocolProps) => {
+  
+  // Transform the objects into display steps with numbering and status
+  const displaySteps: Step[] = steps.map((s, i) => ({
+    ...s,
+    n: (i + 1).toString().padStart(2, '0'),
+    status: i === 0 ? "active" : "pending",
+  }));
 
-export const ExperimentalProtocol = () => {
+  // FIX: Loading state visual
+  if (isLoading) {
+    return (
+      <section className="paper-card h-full flex items-center justify-center py-24">
+        <div className="text-center space-y-4">
+          <div className="relative mx-auto h-10 w-10">
+            <CircleDot className="h-10 w-10 text-primary animate-pulse-signal" />
+            <span className="absolute -inset-2 rounded-sm border border-primary/20 animate-ping" />
+          </div>
+          <p className="font-mono text-[10px] text-primary uppercase tracking-[0.3em] animate-pulse">
+            Synthesizing Protocol...
+          </p>
+        </div>
+      </section>
+    );
+  }
+
   return (
-    <section className="paper-card">
+    <section className="paper-card h-full">
       <div className="px-6 pt-5 pb-6">
         <header className="flex items-center justify-between mb-5">
           <div className="flex items-center gap-2">
@@ -28,72 +54,81 @@ export const ExperimentalProtocol = () => {
             <h3 className="font-display text-xl text-ink">Experimental Protocol</h3>
           </div>
           <div className="flex items-center gap-2">
-            <span className="font-mono text-[10px] text-muted-foreground">5 steps · 13.0h</span>
+            <span className="font-mono text-[10px] text-muted-foreground">
+              {displaySteps.length} steps · 10 weeks
+            </span>
             <button className="px-2.5 py-1 rounded-sm bg-ink text-paper font-mono text-[10px] uppercase tracking-wider hover:bg-primary">
               Export · PDF
             </button>
           </div>
         </header>
 
-        <ol className="relative">
-          {/* Vertical rail */}
-          <span className="absolute left-[19px] top-3 bottom-3 w-px bg-border" />
+        {displaySteps.length > 0 ? (
+          <ol className="relative">
+            <span className="absolute left-[19px] top-3 bottom-3 w-px bg-border" />
 
-          {steps.map((s, i) => (
-            <li key={s.n} className={cn("relative pl-12 pr-2", i !== steps.length - 1 && "pb-5")}>
-              {/* Marker */}
-              <div className="absolute left-0 top-0">
-                <div
-                  className={cn(
-                    "relative h-10 w-10 rounded-sm border flex items-center justify-center bg-card",
-                    s.status === "done" && "border-signal-green/50 text-signal-green",
-                    s.status === "active" && "border-primary text-primary",
-                    s.status === "pending" && "border-border text-muted-foreground",
-                  )}
-                >
-                  {s.status === "done" ? (
-                    <Check className="h-4 w-4" strokeWidth={2.5} />
-                  ) : s.status === "active" ? (
-                    <>
-                      <CircleDot className="h-4 w-4 animate-pulse-signal" />
-                      <span className="absolute -inset-px rounded-sm border border-primary/40 animate-pulse-signal" />
-                    </>
-                  ) : (
-                    <span className="font-mono text-[11px]">{s.n}</span>
-                  )}
-                </div>
-              </div>
-
-              <div className="group">
-                <div className="flex items-baseline justify-between gap-3 mb-0.5">
-                  <div className="flex items-baseline gap-2">
-                    <span className="font-mono text-[10px] text-muted-foreground">STEP {s.n}</span>
-                    {s.status === "active" && (
-                      <span className="font-mono text-[10px] text-primary uppercase tracking-wider">▸ in progress</span>
+            {displaySteps.map((s, i) => (
+              <li key={s.n} className={cn("relative pl-12 pr-2", i !== displaySteps.length - 1 && "pb-5")}>
+                <div className="absolute left-0 top-0">
+                  <div
+                    className={cn(
+                      "relative h-10 w-10 rounded-sm border flex items-center justify-center bg-card transition-colors duration-500",
+                      s.status === "active" ? "border-primary text-primary" : "border-border text-muted-foreground",
+                    )}
+                  >
+                    {s.status === "active" ? (
+                      <>
+                        <CircleDot className="h-4 w-4 animate-pulse-signal" />
+                        <span className="absolute -inset-px rounded-sm border border-primary/40 animate-pulse-signal" />
+                      </>
+                    ) : (
+                      <span className="font-mono text-[11px]">{s.n}</span>
                     )}
                   </div>
-                  <div className="flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
-                    <Clock className="h-3 w-3" />
-                    {s.duration}
-                  </div>
                 </div>
-                <h4 className="font-display text-lg text-ink leading-snug">{s.title}</h4>
-                <p className="text-sm text-ink-soft mt-1">{s.detail}</p>
-                <div className="mt-2 flex items-center justify-between">
-                  {s.technique && (
+
+                <div className="group">
+                  <div className="flex items-baseline justify-between gap-3 mb-0.5">
+                    <div className="flex items-baseline gap-2">
+                      <span className="font-mono text-[10px] text-muted-foreground uppercase tracking-widest">
+                        STEP {s.n}
+                      </span>
+                      {s.status === "active" && (
+                        <span className="font-mono text-[10px] text-primary uppercase animate-pulse">
+                          ▸ in progress
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 font-mono text-[10px] text-muted-foreground tabular-nums">
+                      <Clock className="h-3 w-3" />
+                      {s.duration}
+                    </div>
+                  </div>
+                  
+                  <h4 className="font-display text-lg text-ink leading-snug">{s.title}</h4>
+                  <p className="text-sm text-ink-soft mt-1 leading-relaxed">{s.detail}</p>
+                  
+                  <div className="mt-2.5 flex items-center justify-between">
                     <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-secondary border border-border font-mono text-[10px] uppercase tracking-wider text-ink-soft">
                       <FlaskConical className="h-2.5 w-2.5" />
                       {s.technique}
                     </span>
-                  )}
-                  <button className="opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-primary">
-                    Inspect <ChevronRight className="h-3 w-3" />
-                  </button>
+                    
+                    <button className="opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-primary">
+                      Details <ChevronRight className="h-3 w-3" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </li>
-          ))}
-        </ol>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <div className="py-20 text-center border border-dashed border-border rounded-sm bg-secondary/5">
+            <p className="font-mono text-[10px] text-muted-foreground uppercase tracking-[0.2em]">
+              Waiting for Hypothesis Processing...
+            </p>
+          </div>
+        )}
       </div>
     </section>
   );

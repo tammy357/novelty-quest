@@ -3,15 +3,55 @@ import { cn } from "@/lib/utils";
 
 type Status = "red" | "amber" | "green";
 
-const status = "amber" as Status;
-
-const config = {
-  red: { label: "Saturated", desc: "Heavily explored space — 2,341 priors.", color: "signal-red", grad: "var(--gradient-signal-r)", score: 18 },
-  amber: { label: "Adjacent", desc: "Partial coverage — open seams in defect chemistry.", color: "signal-amber", grad: "var(--gradient-signal-a)", score: 64 },
-  green: { label: "Frontier", desc: "Sparse priors — high information yield.", color: "signal-green", grad: "var(--gradient-signal-g)", score: 91 },
+export type EvidencePaper = {
+  title: string;
+  url: string;
 };
 
-export const NoveltySignal = () => {
+const config = {
+  red: {
+    label: "Prior Art Found",
+    desc: "Strong overlap detected with existing work.",
+    color: "signal-red",
+    grad: "var(--gradient-signal-r)",
+    dotClass: "bg-signal-red",
+    textClass: "text-signal-red",
+    warningClass: "bg-signal-red/10 border-signal-red/30",
+  },
+  amber: {
+    label: "Similar Work",
+    desc: "Related studies exist; novelty may require tighter differentiation.",
+    color: "signal-amber",
+    grad: "var(--gradient-signal-a)",
+    dotClass: "bg-signal-amber",
+    textClass: "text-signal-amber",
+    warningClass: "bg-signal-amber/10 border-signal-amber/30",
+  },
+  green: {
+    label: "High Innovation Potential",
+    desc: "Low overlap detected across indexed literature.",
+    color: "signal-green",
+    grad: "var(--gradient-signal-g)",
+    dotClass: "bg-signal-green",
+    textClass: "text-signal-green",
+    warningClass: "bg-signal-green/10 border-signal-green/30",
+  },
+};
+
+type NoveltySignalProps = {
+  score: number;
+  papers: EvidencePaper[];
+};
+
+const getStatus = (score: number): Status => {
+  if (score > 80) return "red";
+  if (score >= 20) return "amber";
+  return "green";
+};
+
+export const NoveltySignal = ({ score, papers }: NoveltySignalProps) => {
+  const clampedScore = Math.max(0, Math.min(100, score));
+  const status = getStatus(clampedScore);
   const c = config[status];
 
   return (
@@ -42,7 +82,7 @@ export const NoveltySignal = () => {
                   fill="none"
                   stroke={`hsl(var(--${c.color}))`}
                   strokeWidth="2"
-                  strokeDasharray={`${(c.score / 100) * 515} 515`}
+                  strokeDasharray={`${(clampedScore / 100) * 515} 515`}
                   strokeLinecap="round"
                   transform="rotate(-90 100 100)"
                 />
@@ -62,7 +102,7 @@ export const NoveltySignal = () => {
                 className="absolute inset-[28%] rounded-full flex flex-col items-center justify-center text-paper animate-pulse-signal"
                 style={{ background: c.grad, boxShadow: `0 0 60px hsl(var(--${c.color}) / 0.4)` }}
               >
-                <span className="font-display text-4xl leading-none">{c.score}</span>
+                <span className="font-display text-4xl leading-none">{Math.round(clampedScore)}</span>
                 <span className="font-mono text-[9px] uppercase tracking-[0.18em] mt-1 opacity-90">/ 100</span>
               </div>
             </div>
@@ -71,9 +111,9 @@ export const NoveltySignal = () => {
           {/* Status panel */}
           <div className="col-span-12 md:col-span-7 flex flex-col">
             <div className="flex items-center gap-3 mb-2">
-              <span className={cn("h-3 w-3 rounded-full", `bg-${c.color}`)} />
-              <span className={cn("font-mono text-xs uppercase tracking-[0.22em]", `text-${c.color}`)}>
-                {status === "red" ? "RED" : status === "amber" ? "AMBER" : "GREEN"} — {c.label}
+              <span className={cn("h-3 w-3 rounded-full", c.dotClass)} />
+              <span className={cn("font-mono text-xs uppercase tracking-[0.22em]", c.textClass)}>
+                {status.toUpperCase()} — {c.label}
               </span>
             </div>
             <p className="font-display text-2xl leading-tight text-ink mb-4">
@@ -87,11 +127,33 @@ export const NoveltySignal = () => {
               <Stat icon={TrendingUp} label="Yield" value="+2.1σ" sub="info gain" />
             </div>
 
-            <div className="mt-4 flex items-start gap-2 px-3 py-2 rounded-sm bg-signal-amber/10 border border-signal-amber/30">
-              <AlertTriangle className="h-3.5 w-3.5 text-signal-amber shrink-0 mt-0.5" />
+            <div className={cn("mt-4 flex items-start gap-2 px-3 py-2 rounded-sm border", c.warningClass)}>
+              <AlertTriangle className={cn("h-3.5 w-3.5 shrink-0 mt-0.5", c.textClass)} />
               <p className="text-xs text-ink-soft">
-                3 conflicting results detected (Nature ’22, JACS ’23). Recommend adversarial review before protocol.
+                {c.label}
               </p>
+            </div>
+
+            <div className="mt-4">
+              <div className="lab-label mb-2">Evidence</div>
+              {papers.length === 0 ? (
+                <p className="text-xs text-ink-soft">No Tavily evidence returned yet.</p>
+              ) : (
+                <ul className="space-y-2 text-sm">
+                  {papers.map((paper) => (
+                    <li key={`${paper.title}-${paper.url}`} className="text-ink-soft">
+                      <a
+                        href={paper.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline decoration-dotted underline-offset-2 hover:text-ink"
+                      >
+                        {paper.title}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
         </div>
