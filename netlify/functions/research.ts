@@ -1,5 +1,5 @@
-import { buildResearchBundle } from "../../../server/research-core";
-import type { ResearchRequest } from "../../../src/types/research";
+import { buildResearchBundle } from "../../server/research-core";
+import type { ResearchRequest } from "../../src/types/research";
 
 type NetlifyEvent = {
   httpMethod: string;
