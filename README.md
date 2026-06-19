@@ -27,6 +27,8 @@ Create a `.env` file in the project root:
 
 ```env
 TAVILY_API_KEY=your_tavily_key
+GROQ_API_KEY=your_groq_key
+GROQ_MODEL=groq-1.1-mini
 GOOGLE_GENERATIVE_AI_API_KEY=your_google_ai_key
 GEMINI_MODEL=gemini-2.5-flash
 ```
@@ -59,6 +61,8 @@ npm run preview
 1. Import the GitHub repo in Vercel.
 2. Add env vars in Project Settings:
    - `TAVILY_API_KEY`
+   - `GROQ_API_KEY`
+   - `GROQ_MODEL`
    - `GOOGLE_GENERATIVE_AI_API_KEY`
    - `GEMINI_MODEL`
 3. Deploy.

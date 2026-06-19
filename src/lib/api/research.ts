@@ -10,7 +10,8 @@ export async function fetchResearchBundle(payload: ResearchRequest): Promise<Res
   });
 
   if (!response.ok) {
-    throw new Error(`Research API error: ${response.status}`);
+    const text = await response.text();
+    throw new Error(`Research API error: ${response.status} ${text}`);
   }
 
   return (await response.json()) as ResearchResponse;

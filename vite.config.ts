@@ -41,6 +41,8 @@ export default defineConfig(({ mode }) => {
               const payload = body ? JSON.parse(body) : {};
               const result = await buildResearchBundle(payload, {
                 tavilyApiKey: env.TAVILY_API_KEY || env.VITE_TAVILY_API_KEY,
+                groqApiKey: env.GROQ_API_KEY || env.VITE_GROQ_API_KEY,
+                groqModel: env.GROQ_MODEL || env.VITE_GROQ_MODEL,
                 googleGenerativeAiApiKey:
                   env.GOOGLE_GENERATIVE_AI_API_KEY || env.VITE_GOOGLE_GENERATIVE_AI_API_KEY,
                 geminiModel: env.GEMINI_MODEL || env.VITE_GEMINI_MODEL,

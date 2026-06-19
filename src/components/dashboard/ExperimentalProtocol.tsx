@@ -57,7 +57,11 @@ export const ExperimentalProtocol = ({ steps = [], isLoading }: ExperimentalProt
             <span className="font-mono text-[10px] text-muted-foreground">
               {displaySteps.length} steps · 10 weeks
             </span>
-            <button className="px-2.5 py-1 rounded-sm bg-ink text-paper font-mono text-[10px] uppercase tracking-wider hover:bg-primary">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-2.5 py-1 rounded-sm bg-ink text-paper font-mono text-[10px] uppercase tracking-wider hover:bg-primary"
+            >
               Export · PDF
             </button>
           </div>

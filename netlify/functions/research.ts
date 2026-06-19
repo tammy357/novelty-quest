@@ -24,6 +24,8 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
     const payload = (event.body ? JSON.parse(event.body) : {}) as ResearchRequest;
     const result = await buildResearchBundle(payload, {
       tavilyApiKey: process.env.TAVILY_API_KEY,
+      groqApiKey: process.env.GROQ_API_KEY,
+      groqModel: process.env.GROQ_MODEL,
       googleGenerativeAiApiKey: process.env.GOOGLE_GENERATIVE_AI_API_KEY,
       geminiModel: process.env.GEMINI_MODEL,
     });
