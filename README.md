@@ -28,7 +28,7 @@ Create a `.env` file in the project root:
 ```env
 TAVILY_API_KEY=your_tavily_key
 GROQ_API_KEY=your_groq_key
-GROQ_MODEL=groq-1.1-mini
+GROQ_MODEL=openai/gpt-oss-20b
 GOOGLE_GENERATIVE_AI_API_KEY=your_google_ai_key
 GEMINI_MODEL=gemini-2.5-flash
 ```
@@ -69,14 +69,22 @@ npm run preview
 
 ### Netlify
 
-1. Import the GitHub repo in Netlify.
-2. Add the same env vars:
-   - `TAVILY_API_KEY`
-   - `GOOGLE_GENERATIVE_AI_API_KEY`
-   - `GEMINI_MODEL`
-3. Deploy.
+Keys are **not** copied from your laptop `.env` and are **not** set automatically on deploy. Netlify only receives GitHub source (which never contains secrets). Add them once in the Netlify UI; they are then injected as `process.env.*` into `netlify/functions/research.ts`.
 
-`netlify.toml` already rewrites `/api/*` to Netlify Functions.
+1. Open [Netlify](https://app.netlify.com) → your site (`novelty-quest`) → **Project configuration** → **Environment variables**.
+2. Add these for Production (and Preview if you want deploy-previews to work):
+
+   | Variable | Secret? | Example |
+   | --- | --- | --- |
+   | `TAVILY_API_KEY` | yes | `tvly-...` |
+   | `GROQ_API_KEY` | yes | `gsk_...` |
+   | `GROQ_MODEL` | no | `openai/gpt-oss-20b` |
+
+   Gemini is optional; Groq is what the workbench uses first.
+3. Trigger a **new deploy** after saving variables. Existing deploys do not pick up new env vars until they are rebuilt.
+4. Confirm production deploys from `main`. Merging the GitHub PR into `main` is what updates https://novelty-quest.netlify.app/.
+
+`netlify.toml` builds the Vite app and rewrites `POST /api/research` to the Netlify Function. Do not prefix these keys with `VITE_` — that would bake them into the public JS bundle.
 
 ## Security Notes
 

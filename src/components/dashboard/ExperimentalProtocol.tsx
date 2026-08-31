@@ -1,5 +1,6 @@
 import { ChevronRight, CircleDot, Clock, FlaskConical } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { protocolDuration } from "@/lib/report";
 
 // 1. Updated interface to match the exact JSON structure from planner.ts
 interface AIProtocolStep {
@@ -11,7 +12,8 @@ interface AIProtocolStep {
 
 interface ExperimentalProtocolProps {
   steps?: AIProtocolStep[];
-  isLoading?: boolean; // FIX: Added this to clear the TypeScript error in Index.tsx
+  isLoading?: boolean;
+  onExport?: () => void;
 }
 
 type Step = AIProtocolStep & {
@@ -19,7 +21,7 @@ type Step = AIProtocolStep & {
   status: "done" | "active" | "pending";
 };
 
-export const ExperimentalProtocol = ({ steps = [], isLoading }: ExperimentalProtocolProps) => {
+export const ExperimentalProtocol = ({ steps = [], isLoading, onExport }: ExperimentalProtocolProps) => {
   
   // Transform the objects into display steps with numbering and status
   const displaySteps: Step[] = steps.map((s, i) => ({
@@ -55,11 +57,11 @@ export const ExperimentalProtocol = ({ steps = [], isLoading }: ExperimentalProt
           </div>
           <div className="flex items-center gap-2">
             <span className="font-mono text-[10px] text-muted-foreground">
-              {displaySteps.length} steps · 10 weeks
+              {displaySteps.length} steps · {protocolDuration(displaySteps)}
             </span>
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={onExport}
               className="px-2.5 py-1 rounded-sm bg-ink text-paper font-mono text-[10px] uppercase tracking-wider hover:bg-primary"
             >
               Export · PDF

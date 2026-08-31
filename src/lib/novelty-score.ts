@@ -1,0 +1,134 @@
+export interface ScoredPaper {
+  title: string;
+  url?: string;
+  content?: string;
+  /** Tavily relevance in [0, 1] when provided. */
+  score?: number;
+}
+
+const STOPWORDS = new Set([
+  "the",
+  "a",
+  "an",
+  "and",
+  "or",
+  "of",
+  "to",
+  "in",
+  "for",
+  "with",
+  "by",
+  "as",
+  "at",
+  "on",
+  "is",
+  "are",
+  "was",
+  "be",
+  "will",
+  "from",
+  "that",
+  "this",
+  "than",
+  "into",
+  "via",
+  "using",
+  "used",
+  "over",
+  "under",
+  "between",
+  "its",
+  "their",
+  "least",
+  "more",
+  "increase",
+  "increases",
+  "decreased",
+  "percentage",
+  "points",
+]);
+
+export function clampScore(value: number): number {
+  if (!Number.isFinite(value)) return 50;
+  return Math.max(5, Math.min(95, Math.round(value)));
+}
+
+export function tokenize(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .split(/\s+/)
+      .filter((token) => token.length > 2 && !STOPWORDS.has(token)),
+  );
+}
+
+export function jaccard(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let intersection = 0;
+  for (const token of a) {
+    if (b.has(token)) intersection += 1;
+  }
+  return intersection / (a.size + b.size - intersection);
+}
+
+/**
+ * Novelty from *how closely* retrieved papers match the claim — not from how
+ * many hits came back. Search APIs pad to max_results for almost any scientific
+ * sentence, so a count-based formula collapses every inquiry to the same floor.
+ */
+export function literatureNoveltyScore(hypothesis: string, papers: ScoredPaper[]): number {
+  if (!hypothesis.trim()) return 0;
+  if (papers.length === 0) return 90;
+
+  const hypTokens = tokenize(hypothesis);
+  const closeness = papers.map((paper) => {
+    const lexical = jaccard(hypTokens, tokenize(`${paper.title} ${paper.content ?? ""}`));
+    const engine =
+      typeof paper.score === "number" && Number.isFinite(paper.score)
+        ? Math.min(1, Math.max(0, paper.score))
+        : lexical;
+    return 0.65 * engine + 0.35 * lexical;
+  });
+
+  closeness.sort((a, b) => b - a);
+  const top = closeness.slice(0, Math.min(3, closeness.length));
+  const strongest = top[0] ?? 0;
+  const mean = top.reduce((sum, value) => sum + value, 0) / top.length;
+  const overlap = 0.7 * strongest + 0.3 * mean;
+
+  return clampScore(96 - overlap * 100);
+}
+
+/**
+ * Combine search-engine overlap with a model judgment of whether those papers
+ * actually test this intervention, system, and endpoint.
+ *
+ * `directPriors` is the number of retrieved papers that already ran the claim
+ * (0 = untested, 5+ = well covered). When the model is missing, literature
+ * overlap stands alone so scores still vary across hypotheses.
+ */
+export function blendNoveltyScore(options: {
+  literature: number;
+  judged?: number;
+  directPriors?: number;
+}): number {
+  const literature = clampScore(options.literature);
+
+  const fromDirect =
+    typeof options.directPriors === "number" && Number.isFinite(options.directPriors)
+      ? clampScore(90 - Math.max(0, options.directPriors) * 16)
+      : null;
+
+  const judged =
+    typeof options.judged === "number" && Number.isFinite(options.judged)
+      ? clampScore(options.judged)
+      : null;
+
+  if (fromDirect == null && judged == null) return literature;
+
+  const model = fromDirect ?? judged!;
+  // Search overlap is the empirical anchor; the model may move it when the
+  // papers are same-field reviews rather than direct tests of this claim.
+  return clampScore(0.55 * literature + 0.45 * model);
+}
