@@ -8,6 +8,7 @@ export interface ResearchReport {
   reference: string;
   generatedAt: Date;
   score: number;
+  rationale?: string;
   papers: EvidencePaper[];
   protocol: ProtocolStep[];
   budget: BudgetItem[];
@@ -55,18 +56,24 @@ export function budgetByCategory(items: BudgetItem[]): CategoryTotal[] {
 }
 
 export function protocolDuration(steps: ProtocolStep[]): string {
-  const weeks = steps.reduce((sum, step) => {
-    const match = /(\d+(?:\.\d+)?)\s*(week|wk|day|month)/i.exec(step.duration ?? "");
-    if (!match) return sum;
-    const value = Number(match[1]);
-    const unit = match[2].toLowerCase();
-    if (unit.startsWith("day")) return sum + value / 5;
-    if (unit.startsWith("month")) return sum + value * 4;
-    return sum + value;
-  }, 0);
-
-  if (weeks <= 0) return "duration not estimated";
+  const hours = steps.reduce((sum, step) => sum + durationToHours(step.duration), 0);
+  if (hours <= 0) return "duration not estimated";
+  if (hours < 16) return `${Math.round(hours)} h`;
+  const days = hours / 8;
+  if (days < 6) return `${Math.round(days)} days`;
+  const weeks = days / 5;
   return `${Math.round(weeks * 10) / 10} weeks`;
+}
+
+function durationToHours(duration: string | undefined): number {
+  const match = /(\d+(?:\.\d+)?)\s*(week|wk|day|hour|hr|h|month)/i.exec(duration ?? "");
+  if (!match) return 0;
+  const value = Number(match[1]);
+  const unit = match[2].toLowerCase();
+  if (unit.startsWith("month")) return value * 4 * 5 * 8;
+  if (unit.startsWith("week") || unit === "wk") return value * 5 * 8;
+  if (unit.startsWith("day")) return value * 8;
+  return value;
 }
 
 function formatDate(date: Date): string {
@@ -122,6 +129,10 @@ export function toMarkdown(report: ResearchReport): string {
   lines.push(`- **Literature overlap:** ${(1 - report.score / 100).toFixed(2)}`);
   lines.push("");
   lines.push(verdict.description);
+  if (report.rationale) {
+    lines.push("");
+    lines.push(report.rationale);
+  }
   lines.push("");
   lines.push(`**Recommended next step.** ${verdict.recommendation}`);
   lines.push("");

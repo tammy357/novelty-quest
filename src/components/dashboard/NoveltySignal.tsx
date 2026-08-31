@@ -1,7 +1,6 @@
 import { AlertTriangle, BookOpen, Network, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
-
-type Status = "red" | "amber" | "green";
+import { getNoveltyVerdict } from "@/lib/novelty";
 
 export type EvidencePaper = {
   title: string;
@@ -42,19 +41,13 @@ type NoveltySignalProps = {
   score: number;
   papers: EvidencePaper[];
   hypothesis?: string;
+  rationale?: string;
 };
 
-// The score rises as fewer prior works are found, so a high score means novel.
-const getStatus = (score: number): Status => {
-  if (score >= 70) return "green";
-  if (score >= 40) return "amber";
-  return "red";
-};
-
-export const NoveltySignal = ({ score, papers, hypothesis }: NoveltySignalProps) => {
+export const NoveltySignal = ({ score, papers, hypothesis, rationale }: NoveltySignalProps) => {
   const clampedScore = Math.max(0, Math.min(100, score));
-  const status = getStatus(clampedScore);
-  const c = config[status];
+  const verdict = getNoveltyVerdict(clampedScore);
+  const c = config[verdict.status];
   const overlap = (1 - clampedScore / 100).toFixed(2);
   const isIdle = !hypothesis;
 
@@ -122,14 +115,14 @@ export const NoveltySignal = ({ score, papers, hypothesis }: NoveltySignalProps)
                   isIdle ? "text-muted-foreground" : c.textClass,
                 )}
               >
-                {isIdle ? "IDLE — Awaiting Inquiry" : `${status.toUpperCase()} — ${c.label}`}
+                {isIdle ? "IDLE — Awaiting Inquiry" : `${verdict.status.toUpperCase()} — ${c.label}`}
               </span>
             </div>
             <p className="font-display text-2xl leading-tight text-ink mb-4">
               {hypothesis ? `“${hypothesis}”` : "Pose a hypothesis to score its novelty."}
             </p>
             <p className="text-sm text-ink-soft mb-5">
-              {isIdle ? "No inquiry has been run yet." : c.desc}
+              {isIdle ? "No inquiry has been run yet." : rationale || c.desc}
             </p>
 
             <div className="grid grid-cols-3 gap-3 mt-auto pt-4 border-t border-dashed border-border">
@@ -141,7 +134,7 @@ export const NoveltySignal = ({ score, papers, hypothesis }: NoveltySignalProps)
             {!isIdle && (
               <div className={cn("mt-4 flex items-start gap-2 px-3 py-2 rounded-sm border", c.warningClass)}>
                 <AlertTriangle className={cn("h-3.5 w-3.5 shrink-0 mt-0.5", c.textClass)} />
-                <p className="text-xs text-ink-soft">{c.label}</p>
+                <p className="text-xs text-ink-soft">{verdict.recommendation}</p>
               </div>
             )}
 

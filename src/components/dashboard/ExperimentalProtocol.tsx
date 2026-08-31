@@ -1,5 +1,6 @@
 import { ChevronRight, CircleDot, Clock, FlaskConical } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { protocolDuration } from "@/lib/report";
 
 // 1. Updated interface to match the exact JSON structure from planner.ts
 interface AIProtocolStep {
@@ -56,7 +57,7 @@ export const ExperimentalProtocol = ({ steps = [], isLoading, onExport }: Experi
           </div>
           <div className="flex items-center gap-2">
             <span className="font-mono text-[10px] text-muted-foreground">
-              {displaySteps.length} steps · 10 weeks
+              {displaySteps.length} steps · {protocolDuration(displaySteps)}
             </span>
             <button
               type="button"

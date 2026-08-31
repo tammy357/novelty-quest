@@ -25,6 +25,7 @@ const Index = () => {
   const [noveltyData, setNoveltyData] = useState<{
     score: number;
     papers: { title: string; url: string }[];
+    rationale?: string;
   }>({ score: 0, papers: [] });
 
   const [protocolSteps, setProtocolSteps] = useState<ProtocolStep[]>([]);
@@ -37,6 +38,7 @@ const Index = () => {
       reference: REFERENCE,
       generatedAt,
       score: noveltyData.score,
+      rationale: noveltyData.rationale,
       papers: noveltyData.papers,
       protocol: protocolSteps,
       budget: budgetItems,
@@ -81,6 +83,7 @@ const Index = () => {
       setNoveltyData({
         score: bundle.score,
         papers: bundle.papers,
+        rationale: bundle.rationale,
       });
       setProtocolSteps(bundle.protocol);
       setBudgetItems(bundle.budget);
@@ -126,6 +129,7 @@ const Index = () => {
                 score={noveltyData.score}
                 papers={noveltyData.papers}
                 hypothesis={activeHypothesis}
+                rationale={noveltyData.rationale}
               />
 
               <div className="grid grid-cols-1 xl:grid-cols-5 gap-8">

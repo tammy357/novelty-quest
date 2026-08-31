@@ -1,6 +1,8 @@
 export interface EvidencePaper {
   title: string;
   url: string;
+  /** Search-engine relevance in [0, 1], when known. */
+  score?: number;
 }
 
 export interface ProtocolStep {
@@ -28,6 +30,7 @@ export interface ResearchRequest {
 
 export interface ResearchResponse {
   score: number;
+  rationale?: string;
   papers: EvidencePaper[];
   protocol: ProtocolStep[];
   budget: BudgetItem[];
