@@ -11,7 +11,14 @@ export async function fetchResearchBundle(payload: ResearchRequest): Promise<Res
 
   if (!response.ok) {
     const text = await response.text();
-    throw new Error(`Research API error: ${response.status} ${text}`);
+    let detail = text;
+    try {
+      const parsed = JSON.parse(text) as { error?: string };
+      if (parsed.error) detail = parsed.error;
+    } catch {
+      // Non-JSON error body; fall back to the raw text.
+    }
+    throw new Error(detail || `Research API error: ${response.status}`);
   }
 
   return (await response.json()) as ResearchResponse;

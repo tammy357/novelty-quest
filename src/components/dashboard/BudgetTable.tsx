@@ -1,18 +1,24 @@
-import { DollarSign, ExternalLink } from "lucide-react";
-
-interface BudgetItem {
-  item: string;
-  supplier: string;
-  cat: string;
-  cost: number;
-}
+import { ExternalLink } from "lucide-react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { CURRENCIES } from "@/lib/currency";
+import { budgetTotal } from "@/lib/report";
+import { resolveSupplierLink } from "@/lib/suppliers";
+import type { UseCurrencyResult } from "@/hooks/use-currency";
+import type { BudgetItem } from "@/types/research";
 
 interface BudgetTableProps {
   items?: BudgetItem[];
-  isLoading?: boolean; // This clears the TS error
+  isLoading?: boolean;
+  money: UseCurrencyResult;
 }
 
-export const BudgetTable = ({ items = [], isLoading }: BudgetTableProps) => {
+export const BudgetTable = ({ items = [], isLoading, money }: BudgetTableProps) => {
   if (isLoading) {
     return (
       <section className="paper-card h-full flex items-center justify-center py-20 border border-dashed border-border">
@@ -25,38 +31,90 @@ export const BudgetTable = ({ items = [], isLoading }: BudgetTableProps) => {
     );
   }
 
+  const total = budgetTotal(items);
+  const rateNote =
+    money.currency === "GBP"
+      ? "Model estimates in GBP"
+      : money.table.isLive
+        ? `1 GBP = ${money.rate.toFixed(4)} ${money.currency}${money.table.date ? ` · ECB ${money.table.date}` : ""}`
+        : `1 GBP ≈ ${money.rate.toFixed(2)} ${money.currency} · offline rate`;
+
   return (
     <section className="paper-card h-full">
       <div className="px-6 pt-5 pb-6">
-        <header className="flex items-center justify-between mb-6">
-          <div className="flex items-center gap-2">
+        <header className="flex items-start justify-between gap-3 mb-6">
+          <div className="flex items-center gap-2 min-w-0">
             <span className="lab-label">§ 04</span>
             <h3 className="font-display text-xl text-ink">Budget Synthesis</h3>
           </div>
-          <div className="text-right">
-            <div className="font-display text-lg text-ink">
-              £{items.reduce((sum, i) => sum + i.cost, 0).toLocaleString()}
-            </div>
+          <div className="text-right shrink-0">
+            <div className="font-display text-lg text-ink tabular-nums">{money.format(total)}</div>
             <div className="font-mono text-[9px] text-muted-foreground uppercase">Estimated Total</div>
           </div>
         </header>
 
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <Select value={money.currency} onValueChange={money.setCurrency}>
+            <SelectTrigger
+              aria-label="Display currency"
+              className="h-8 w-[168px] rounded-sm border-border bg-card px-2 font-mono text-[11px] uppercase tracking-wider"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="max-h-72">
+              {CURRENCIES.map((c) => (
+                <SelectItem key={c.code} value={c.code} className="font-mono text-[11px]">
+                  {c.code} · {c.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <span className="text-right font-mono text-[9px] leading-tight text-muted-foreground">
+            {money.isLoading ? "Fetching live rates…" : rateNote}
+          </span>
+        </div>
+
         <div className="space-y-3">
           {items.length > 0 ? (
-            items.map((item, idx) => (
-              <div key={idx} className="group flex items-center justify-between p-3 rounded-sm border border-border bg-card/50 hover:border-primary/30 transition-colors">
-                <div>
-                  <div className="font-display text-sm text-ink">{item.item}</div>
-                  <div className="font-mono text-[9px] text-muted-foreground uppercase tracking-tight">
-                    {item.supplier} · {item.cat}
+            items.map((item, idx) => {
+              const link = resolveSupplierLink(item.item, item.supplier);
+              return (
+                <div
+                  key={`${item.item}-${idx}`}
+                  className="group flex items-start justify-between gap-3 p-3 rounded-sm border border-border bg-card/50 hover:border-primary/30 transition-colors"
+                >
+                  <div className="min-w-0">
+                    <div className="font-display text-sm text-ink">{item.item}</div>
+                    <div className="font-mono text-[9px] text-muted-foreground uppercase tracking-tight">
+                      {item.supplier} · {item.cat}
+                    </div>
+                    {link ? (
+                      <a
+                        href={link.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-1.5 inline-flex items-center gap-1 font-mono text-[9px] uppercase tracking-wider text-primary hover:underline"
+                      >
+                        {link.isDirect ? `Open on ${link.host}` : `Search ${item.supplier}`}
+                        <ExternalLink className="h-2.5 w-2.5" />
+                      </a>
+                    ) : (
+                      <div className="mt-1.5 font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+                        Internal cost · no catalogue
+                      </div>
+                    )}
+                  </div>
+                  <div className="shrink-0 font-mono text-sm text-ink tabular-nums">
+                    {money.format(item.cost)}
                   </div>
                 </div>
-                <div className="font-mono text-sm text-ink">£{item.cost}</div>
-              </div>
-            ))
+              );
+            })
           ) : (
             <div className="py-12 text-center border border-dashed border-border rounded-sm">
-              <p className="font-mono text-[10px] text-muted-foreground uppercase tracking-wider">No Items Allocated</p>
+              <p className="font-mono text-[10px] text-muted-foreground uppercase tracking-wider">
+                No Items Allocated
+              </p>
             </div>
           )}
         </div>

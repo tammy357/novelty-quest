@@ -1,0 +1,282 @@
+import { convertFromBase, currencyLabel, formatMoney, type RateTable } from "@/lib/currency";
+import { getNoveltyVerdict } from "@/lib/novelty";
+import { resolveSupplierLink } from "@/lib/suppliers";
+import type { BudgetItem, EvidencePaper, ProtocolStep, TimelineTask } from "@/types/research";
+
+export interface ResearchReport {
+  hypothesis: string;
+  reference: string;
+  generatedAt: Date;
+  score: number;
+  papers: EvidencePaper[];
+  protocol: ProtocolStep[];
+  budget: BudgetItem[];
+  timeline: TimelineTask[];
+  currency: string;
+  rateTable: RateTable;
+}
+
+export function hasReportContent(report: ResearchReport): boolean {
+  return Boolean(
+    report.hypothesis &&
+      (report.papers.length > 0 ||
+        report.protocol.length > 0 ||
+        report.budget.length > 0 ||
+        report.timeline.length > 0),
+  );
+}
+
+export function budgetTotal(items: BudgetItem[]): number {
+  return items.reduce((sum, item) => sum + (Number.isFinite(item.cost) ? item.cost : 0), 0);
+}
+
+export interface CategoryTotal {
+  cat: string;
+  total: number;
+  share: number;
+}
+
+export function budgetByCategory(items: BudgetItem[]): CategoryTotal[] {
+  const total = budgetTotal(items);
+  const grouped = new Map<string, number>();
+
+  for (const item of items) {
+    const key = item.cat?.trim() || "Uncategorised";
+    grouped.set(key, (grouped.get(key) ?? 0) + (Number.isFinite(item.cost) ? item.cost : 0));
+  }
+
+  return [...grouped.entries()]
+    .map(([cat, catTotal]) => ({
+      cat,
+      total: catTotal,
+      share: total > 0 ? catTotal / total : 0,
+    }))
+    .sort((a, b) => b.total - a.total);
+}
+
+export function protocolDuration(steps: ProtocolStep[]): string {
+  const weeks = steps.reduce((sum, step) => {
+    const match = /(\d+(?:\.\d+)?)\s*(week|wk|day|month)/i.exec(step.duration ?? "");
+    if (!match) return sum;
+    const value = Number(match[1]);
+    const unit = match[2].toLowerCase();
+    if (unit.startsWith("day")) return sum + value / 5;
+    if (unit.startsWith("month")) return sum + value * 4;
+    return sum + value;
+  }, 0);
+
+  if (weeks <= 0) return "duration not estimated";
+  return `${Math.round(weeks * 10) / 10} weeks`;
+}
+
+function formatDate(date: Date): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(date);
+}
+
+export function reportMoney(report: ResearchReport, baseAmount: number): string {
+  return formatMoney(convertFromBase(baseAmount, report.currency, report.rateTable), report.currency);
+}
+
+export function rateProvenance(report: ResearchReport): string {
+  if (report.currency === report.rateTable.base) {
+    return "Figures are model estimates in GBP.";
+  }
+  const rate = report.rateTable.rates[report.currency] ?? 1;
+  const basis = report.rateTable.isLive
+    ? `ECB reference rate of ${report.rateTable.date}`
+    : "cached offline rate (live lookup unavailable)";
+  return `Converted from GBP at 1 GBP = ${rate.toFixed(4)} ${report.currency}, ${basis}.`;
+}
+
+export function reportFilename(report: ResearchReport, extension: string): string {
+  const slug =
+    report.hypothesis
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 60) || "research-report";
+  const stamp = report.generatedAt.toISOString().slice(0, 10);
+  return `${slug}-${stamp}.${extension}`;
+}
+
+export function toMarkdown(report: ResearchReport): string {
+  const verdict = getNoveltyVerdict(report.score);
+  const total = budgetTotal(report.budget);
+  const lines: string[] = [];
+
+  lines.push(`# Research Brief — ${report.reference}`);
+  lines.push("");
+  lines.push(`**Hypothesis:** ${report.hypothesis}`);
+  lines.push("");
+  lines.push(`Generated ${formatDate(report.generatedAt)} · The AI Scientist workbench`);
+  lines.push("");
+
+  lines.push("## 1. Novelty assessment");
+  lines.push("");
+  lines.push(`- **Novelty score:** ${Math.round(report.score)} / 100 — ${verdict.label}`);
+  lines.push(`- **Prior works indexed:** ${report.papers.length}`);
+  lines.push(`- **Literature overlap:** ${(1 - report.score / 100).toFixed(2)}`);
+  lines.push("");
+  lines.push(verdict.description);
+  lines.push("");
+  lines.push(`**Recommended next step.** ${verdict.recommendation}`);
+  lines.push("");
+
+  if (report.papers.length > 0) {
+    lines.push("## 2. Evidence base");
+    lines.push("");
+    report.papers.forEach((paper, i) => {
+      lines.push(`${i + 1}. [${paper.title}](${paper.url})`);
+    });
+    lines.push("");
+  }
+
+  if (report.protocol.length > 0) {
+    lines.push("## 3. Experimental protocol");
+    lines.push("");
+    lines.push(`Estimated hands-on duration: ${protocolDuration(report.protocol)}.`);
+    lines.push("");
+    report.protocol.forEach((step, i) => {
+      lines.push(`### Step ${String(i + 1).padStart(2, "0")} — ${step.title}`);
+      lines.push("");
+      lines.push(step.detail);
+      lines.push("");
+      lines.push(`- Duration: ${step.duration}`);
+      lines.push(`- Technique: ${step.technique}`);
+      lines.push("");
+    });
+  }
+
+  if (report.budget.length > 0) {
+    lines.push("## 4. Budget");
+    lines.push("");
+    lines.push(`Total: **${reportMoney(report, total)}** (${currencyLabel(report.currency)})`);
+    lines.push("");
+    lines.push(`| Item | Supplier | Category | Cost | Source |`);
+    lines.push(`| --- | --- | --- | ---: | --- |`);
+    for (const item of report.budget) {
+      const link = resolveSupplierLink(item.item, item.supplier);
+      const source = link ? `[${link.host}](${link.url})` : "internal";
+      lines.push(
+        `| ${item.item} | ${item.supplier} | ${item.cat} | ${reportMoney(report, item.cost)} | ${source} |`,
+      );
+    }
+    lines.push("");
+    lines.push(rateProvenance(report));
+    lines.push("");
+
+    const categories = budgetByCategory(report.budget);
+    if (categories.length > 1) {
+      lines.push("**By category**");
+      lines.push("");
+      for (const category of categories) {
+        lines.push(
+          `- ${category.cat}: ${reportMoney(report, category.total)} (${Math.round(category.share * 100)}%)`,
+        );
+      }
+      lines.push("");
+    }
+  }
+
+  if (report.timeline.length > 0) {
+    lines.push("## 5. Execution roadmap");
+    lines.push("");
+    lines.push(`| Week | Task |`);
+    lines.push(`| ---: | --- |`);
+    for (const task of report.timeline) {
+      lines.push(`| ${task.week} | ${task.task} |`);
+    }
+    lines.push("");
+  }
+
+  lines.push("---");
+  lines.push("");
+  lines.push(
+    "Generated by The AI Scientist. Novelty scoring reflects indexed literature coverage only and is not a substitute for a systematic review. Costs are indicative estimates, not quotations.",
+  );
+
+  return lines.join("\n");
+}
+
+export function toPlainText(report: ResearchReport): string {
+  return toMarkdown(report)
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1 ($2)")
+    .replace(/^#{1,6}\s*/gm, "")
+    .replace(/\*\*/g, "");
+}
+
+export function toBudgetCsv(report: ResearchReport): string {
+  const escape = (value: string | number) => {
+    const text = String(value ?? "");
+    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+
+  const rows = [
+    ["Item", "Supplier", "Category", `Cost (${report.currency})`, "Source"].join(","),
+    ...report.budget.map((item) => {
+      const link = resolveSupplierLink(item.item, item.supplier);
+      return [
+        escape(item.item),
+        escape(item.supplier),
+        escape(item.cat),
+        Math.round(convertFromBase(item.cost, report.currency, report.rateTable)),
+        escape(link?.url ?? ""),
+      ].join(",");
+    }),
+    ["Total", "", "", Math.round(convertFromBase(budgetTotal(report.budget), report.currency, report.rateTable)), ""].join(","),
+  ];
+
+  return rows.join("\n");
+}
+
+export function toJson(report: ResearchReport): string {
+  const verdict = getNoveltyVerdict(report.score);
+  return JSON.stringify(
+    {
+      reference: report.reference,
+      hypothesis: report.hypothesis,
+      generatedAt: report.generatedAt.toISOString(),
+      novelty: {
+        score: report.score,
+        status: verdict.status,
+        label: verdict.label,
+        recommendation: verdict.recommendation,
+        priorsIndexed: report.papers.length,
+      },
+      evidence: report.papers,
+      protocol: report.protocol,
+      budget: {
+        currency: report.currency,
+        baseCurrency: report.rateTable.base,
+        rate: report.rateTable.rates[report.currency] ?? 1,
+        rateDate: report.rateTable.date,
+        rateIsLive: report.rateTable.isLive,
+        total: convertFromBase(budgetTotal(report.budget), report.currency, report.rateTable),
+        items: report.budget.map((item) => ({
+          ...item,
+          convertedCost: convertFromBase(item.cost, report.currency, report.rateTable),
+          sourceUrl: resolveSupplierLink(item.item, item.supplier)?.url ?? null,
+        })),
+      },
+      timeline: report.timeline,
+    },
+    null,
+    2,
+  );
+}
+
+export function downloadFile(filename: string, contents: string, mimeType: string): void {
+  const blob = new Blob([contents], { type: `${mimeType};charset=utf-8` });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}

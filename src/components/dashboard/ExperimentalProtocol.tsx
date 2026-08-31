@@ -11,7 +11,8 @@ interface AIProtocolStep {
 
 interface ExperimentalProtocolProps {
   steps?: AIProtocolStep[];
-  isLoading?: boolean; // FIX: Added this to clear the TypeScript error in Index.tsx
+  isLoading?: boolean;
+  onExport?: () => void;
 }
 
 type Step = AIProtocolStep & {
@@ -19,7 +20,7 @@ type Step = AIProtocolStep & {
   status: "done" | "active" | "pending";
 };
 
-export const ExperimentalProtocol = ({ steps = [], isLoading }: ExperimentalProtocolProps) => {
+export const ExperimentalProtocol = ({ steps = [], isLoading, onExport }: ExperimentalProtocolProps) => {
   
   // Transform the objects into display steps with numbering and status
   const displaySteps: Step[] = steps.map((s, i) => ({
@@ -59,7 +60,7 @@ export const ExperimentalProtocol = ({ steps = [], isLoading }: ExperimentalProt
             </span>
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={onExport}
               className="px-2.5 py-1 rounded-sm bg-ink text-paper font-mono text-[10px] uppercase tracking-wider hover:bg-primary"
             >
               Export · PDF

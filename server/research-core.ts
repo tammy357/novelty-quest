@@ -19,7 +19,6 @@ const DEFAULT_MODEL = "gemini-2.5-flash";
 const GROQ_RESPONSES_URL = "https://api.groq.com/openai/v1/responses";
 
 function extractJsonObject(text: string): string | null {
-  const start = text.indexOf("{}");
   const firstBrace = text.indexOf("{");
   if (firstBrace === -1) return null;
 
@@ -64,8 +63,15 @@ export async function buildResearchBundle(
     throw new Error("Hypothesis is required.");
   }
 
-  if (!env.tavilyApiKey || (!env.groqApiKey && !env.googleGenerativeAiApiKey)) {
-    throw new Error("Server API keys are missing.");
+  const missing: string[] = [];
+  if (!env.tavilyApiKey) missing.push("TAVILY_API_KEY");
+  if (!env.groqApiKey && !env.googleGenerativeAiApiKey) {
+    missing.push("GROQ_API_KEY (or GOOGLE_GENERATIVE_AI_API_KEY)");
+  }
+  if (missing.length > 0) {
+    throw new Error(
+      `Server API keys are missing: ${missing.join(", ")}. Copy .env.example to .env and fill them in, then restart the dev server.`,
+    );
   }
 
   const papers = await searchTavily(request.hypothesis, env.tavilyApiKey);
@@ -82,33 +88,29 @@ export async function buildResearchBundle(
 }
 
 async function searchTavily(hypothesis: string, apiKey: string) {
-  try {
-    const response = await fetch("https://api.tavily.com/search", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        api_key: apiKey,
-        query: hypothesis,
-        search_depth: "advanced",
-        include_domains: ["arxiv.org", "semanticscholar.org", "nature.com"],
-        max_results: 10,
-      }),
-    });
+  const response = await fetch("https://api.tavily.com/search", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      query: hypothesis,
+      search_depth: "advanced",
+      include_domains: ["arxiv.org", "semanticscholar.org", "nature.com"],
+      max_results: 10,
+    }),
+  });
 
-    if (!response.ok) {
-      throw new Error(`Tavily API error: ${response.status}`);
-    }
-
-    const data = (await response.json()) as { results?: TavilyResult[] };
-    return (data.results ?? [])
-      .filter((result) => typeof result.title === "string" && typeof result.url === "string")
-      .map((result) => ({ title: result.title as string, url: result.url as string }));
-  } catch (error) {
-    console.error("Server Tavily Error:", error);
-    return [];
+  if (!response.ok) {
+    const bodyText = await response.text();
+    throw new Error(`Tavily API error: ${response.status} ${bodyText.slice(0, 300)}`);
   }
+
+  const data = (await response.json()) as { results?: TavilyResult[] };
+  return (data.results ?? [])
+    .filter((result) => typeof result.title === "string" && typeof result.url === "string")
+    .map((result) => ({ title: result.title as string, url: result.url as string }));
 }
 
 async function synthesizePlan(hypothesis: string, papers: TavilyResult[], env: ServerEnv): Promise<PlanShape> {
@@ -146,11 +148,14 @@ async function synthesizePlanWithGroq(
     body: JSON.stringify({
       model: selectedModel,
       input: prompt,
-      max_output_tokens: 1024,
+      // Reasoning models spend part of this budget on hidden reasoning tokens
+      // before emitting the plan, so this needs generous headroom.
+      max_output_tokens: 4096,
       temperature: 0.1,
       top_p: 0.9,
       stream: false,
       tool_choice: "none",
+      text: { format: { type: "json_object" } },
     }),
   });
 
@@ -174,27 +179,18 @@ async function synthesizePlanWithGroq(
     }
   }
 
-  // Fallback: if we didn't find explicit output_text, preserve any text we can parse.
-  if (rawTexts.length === 0 && Array.isArray(data.output)) {
-    for (const item of data.output) {
-      if (Array.isArray(item.content)) {
-        for (const content of item.content) {
-          if (typeof content?.text === "string") {
-            rawTexts.push(content.text);
-          }
-        }
-      }
-    }
-  }
-
   const raw = rawTexts.join("\n").trim();
   if (!raw) {
-    const debugJson = JSON.stringify(data, null, 2).slice(0, 2000);
-    throw new Error(`Groq returned empty or unsupported content. Response: ${debugJson}`);
+    if (data.status === "incomplete") {
+      const reason = data.incomplete_details?.reason ?? "unknown";
+      throw new Error(
+        `Groq stopped before emitting a plan (reason: ${reason}). Try raising max_output_tokens.`,
+      );
+    }
+    throw new Error(
+      `Groq returned no output text. Response: ${JSON.stringify(data).slice(0, 800)}`,
+    );
   }
-
-  console.error("Groq raw text:", raw);
-  console.error("Groq response slice:", JSON.stringify(data, null, 2).slice(0, 2000));
 
   const jsonFragment = extractJsonObject(raw);
   if (!jsonFragment) {
@@ -204,8 +200,7 @@ async function synthesizePlanWithGroq(
   let parsed: Partial<PlanShape>;
   try {
     parsed = JSON.parse(jsonFragment) as Partial<PlanShape>;
-  } catch (error) {
-    console.error("Groq JSON parse failed after extraction, raw length:", raw.length);
+  } catch {
     throw new Error(`Groq returned malformed JSON content: ${jsonFragment}`);
   }
 
@@ -224,45 +219,44 @@ async function synthesizePlanWithGemini(
   const selectedModel = model || DEFAULT_MODEL;
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:generateContent?key=${apiKey}`;
 
-  try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: "application/json",
-        },
-      }),
-    });
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: "application/json",
+      },
+    }),
+  });
 
-    if (!response.ok) {
-      throw new Error(`Gemini API error: ${response.status}`);
-    }
-
-    const data = (await response.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!raw) {
-      throw new Error("Gemini returned empty content.");
-    }
-
-    const parsed = JSON.parse(raw) as Partial<PlanShape>;
-    return {
-      protocol: Array.isArray(parsed.protocol) ? parsed.protocol : [],
-      budget: Array.isArray(parsed.budget) ? parsed.budget : [],
-      timeline: Array.isArray(parsed.timeline) ? parsed.timeline : [],
-    };
-  } catch (error) {
-    console.error("Server Gemini Error:", error);
-    return {
-      protocol: [],
-      budget: [],
-      timeline: [],
-    };
+  if (!response.ok) {
+    const bodyText = await response.text();
+    throw new Error(`Gemini API error: ${response.status} ${bodyText.slice(0, 300)}`);
   }
+
+  const data = (await response.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!raw) {
+    throw new Error("Gemini returned empty content.");
+  }
+
+  const jsonFragment = extractJsonObject(raw) ?? raw;
+  let parsed: Partial<PlanShape>;
+  try {
+    parsed = JSON.parse(jsonFragment) as Partial<PlanShape>;
+  } catch {
+    throw new Error(`Gemini returned malformed JSON content: ${jsonFragment.slice(0, 300)}`);
+  }
+
+  return {
+    protocol: Array.isArray(parsed.protocol) ? parsed.protocol : [],
+    budget: Array.isArray(parsed.budget) ? parsed.budget : [],
+    timeline: Array.isArray(parsed.timeline) ? parsed.timeline : [],
+  };
 }
 
 function calculateNoveltyScore(resultCount: number) {

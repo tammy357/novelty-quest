@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
 import { ProjectSidebar } from "@/components/dashboard/ProjectSidebar";
 import { TopBar } from "@/components/dashboard/TopBar";
 import { HypothesisSearch } from "@/components/dashboard/HypothesisSearch";
@@ -6,12 +7,21 @@ import { NoveltySignal } from "@/components/dashboard/NoveltySignal";
 import { ExperimentalProtocol } from "@/components/dashboard/ExperimentalProtocol";
 import { BudgetTable } from "@/components/dashboard/BudgetTable";
 import { GanttChart } from "@/components/dashboard/GanttChart";
+import { PrintableReport } from "@/components/dashboard/PrintableReport";
 import { fetchResearchBundle } from "@/lib/api/research";
+import { useCurrency } from "@/hooks/use-currency";
+import { hasReportContent, type ResearchReport } from "@/lib/report";
 import type { BudgetItem, ProtocolStep, TimelineTask } from "@/types/research";
+
+const REFERENCE = "RX-2207";
 
 const Index = () => {
   const [isSearching, setIsSearching] = useState(false);
-  
+  const [activeHypothesis, setActiveHypothesis] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [generatedAt, setGeneratedAt] = useState(() => new Date());
+  const money = useCurrency();
+
   const [noveltyData, setNoveltyData] = useState<{
     score: number;
     papers: { title: string; url: string }[];
@@ -21,9 +31,44 @@ const Index = () => {
   const [budgetItems, setBudgetItems] = useState<BudgetItem[]>([]);
   const [timelineTasks, setTimelineTasks] = useState<TimelineTask[]>([]);
 
+  const report: ResearchReport = useMemo(
+    () => ({
+      hypothesis: activeHypothesis,
+      reference: REFERENCE,
+      generatedAt,
+      score: noveltyData.score,
+      papers: noveltyData.papers,
+      protocol: protocolSteps,
+      budget: budgetItems,
+      timeline: timelineTasks,
+      currency: money.currency,
+      rateTable: money.table,
+    }),
+    [
+      activeHypothesis,
+      generatedAt,
+      noveltyData,
+      protocolSteps,
+      budgetItems,
+      timelineTasks,
+      money.currency,
+      money.table,
+    ],
+  );
+
+  const handlePrint = () => {
+    if (!hasReportContent(report)) {
+      toast.error("Nothing to export yet", {
+        description: "Run an inquiry first. The PDF is a standalone research brief built from the results.",
+      });
+      return;
+    }
+    window.print();
+  };
+
   const handleSearch = async (hypothesis: string) => {
     setIsSearching(true);
-    // Reset state to show loading transitions
+    setError(null);
     setProtocolSteps([]);
     setBudgetItems([]);
     setTimelineTasks([]);
@@ -31,6 +76,8 @@ const Index = () => {
     try {
       const bundle = await fetchResearchBundle({ hypothesis });
 
+      setActiveHypothesis(hypothesis);
+      setGeneratedAt(new Date());
       setNoveltyData({
         score: bundle.score,
         papers: bundle.papers,
@@ -38,70 +85,85 @@ const Index = () => {
       setProtocolSteps(bundle.protocol);
       setBudgetItems(bundle.budget);
       setTimelineTasks(bundle.timeline);
-      console.log("✅ DASHBOARD SYNTHESIS COMPLETE");
-
-    } catch (error) {
-      console.error("❌ SEARCH ERROR:", error);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unknown error running the inquiry.");
     } finally {
       setIsSearching(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex bg-background">
-      <ProjectSidebar />
-      <div className="flex-1 flex flex-col min-w-0">
-        <TopBar />
-        <main className="flex-1 overflow-y-auto">
-          <div className="max-w-[1400px] mx-auto px-6 lg:px-10 py-8 space-y-8">
-            <header className="flex items-end justify-between gap-6 pb-2 border-b border-ink/20">
-              <div>
-                <div className="lab-label mb-2">Investigation · RX-2207 / iteration 14</div>
-                <h1 className="font-display text-5xl md:text-6xl text-ink leading-none tracking-tight">
-                  The AI Scientist
-                </h1>
-                <p className="mt-3 max-w-xl text-ink-soft">
-                  An autonomous research workbench. Pose a hypothesis. Score its novelty.
-                  Synthesize protocol, budget, and timeline.
-                </p>
-              </div>
-            </header>
+    <>
+      <div className="min-h-screen flex bg-background print:hidden">
+        <ProjectSidebar />
+        <div className="flex-1 flex flex-col min-w-0">
+          <TopBar report={report} onPrint={handlePrint} />
+          <main className="flex-1 overflow-y-auto">
+            <div className="max-w-[1400px] mx-auto px-6 lg:px-10 py-8 space-y-8">
+              <header className="flex items-end justify-between gap-6 pb-2 border-b border-ink/20">
+                <div>
+                  <div className="lab-label mb-2">Investigation · {REFERENCE} / iteration 14</div>
+                  <h1 className="font-display text-5xl md:text-6xl text-ink leading-none tracking-tight">
+                    The AI Scientist
+                  </h1>
+                  <p className="mt-3 max-w-xl text-ink-soft">
+                    An autonomous research workbench. Pose a hypothesis. Score its novelty.
+                    Synthesize protocol, budget, and timeline.
+                  </p>
+                </div>
+              </header>
 
-            <HypothesisSearch onSearch={handleSearch} isLoading={isSearching} />
+              <HypothesisSearch onSearch={handleSearch} isLoading={isSearching} />
 
-            <NoveltySignal score={noveltyData.score} papers={noveltyData.papers} />
+              {error && (
+                <div className="rounded-sm border border-signal-red/40 bg-signal-red/10 px-4 py-3">
+                  <div className="lab-label text-signal-red mb-1">Inquiry failed</div>
+                  <p className="text-sm text-ink-soft break-words">{error}</p>
+                </div>
+              )}
 
-            <div className="grid grid-cols-1 xl:grid-cols-5 gap-8">
-              <div className="xl:col-span-3">
-                <ExperimentalProtocol 
-                  key={`protocol-${protocolSteps.length}-${isSearching}`} 
-                  steps={protocolSteps} 
-                  isLoading={isSearching} 
-                />
+              <NoveltySignal
+                score={noveltyData.score}
+                papers={noveltyData.papers}
+                hypothesis={activeHypothesis}
+              />
+
+              <div className="grid grid-cols-1 xl:grid-cols-5 gap-8">
+                <div className="xl:col-span-3">
+                  <ExperimentalProtocol
+                    key={`protocol-${protocolSteps.length}-${isSearching}`}
+                    steps={protocolSteps}
+                    isLoading={isSearching}
+                    onExport={handlePrint}
+                  />
+                </div>
+                <div className="xl:col-span-2">
+                  <BudgetTable
+                    key={`budget-${budgetItems.length}-${isSearching}`}
+                    items={budgetItems}
+                    isLoading={isSearching}
+                    money={money}
+                  />
+                </div>
               </div>
-              <div className="xl:col-span-2">
-                <BudgetTable 
-                  key={`budget-${budgetItems.length}-${isSearching}`}
-                  items={budgetItems} 
-                  isLoading={isSearching}
-                />
-              </div>
+
+              <GanttChart
+                key={`gantt-${timelineTasks.length}-${isSearching}`}
+                data={timelineTasks}
+                isLoading={isSearching}
+              />
+
+              <footer className="pt-6 pb-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-muted-foreground border-t border-border">
+                <span>The AI Scientist · workbench v0.4</span>
+                <span>autonomy level {isSearching ? "PROCESSING..." : "3"}</span>
+              </footer>
             </div>
-
-            <GanttChart 
-              key={`gantt-${timelineTasks.length}-${isSearching}`}
-              data={timelineTasks} 
-              isLoading={isSearching}
-            />
-
-            <footer className="pt-6 pb-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-muted-foreground border-t border-border">
-              <span>The AI Scientist · workbench v0.4</span>
-              <span>autonomy level {isSearching ? "PROCESSING..." : "3"}</span>
-            </footer>
-          </div>
-        </main>
+          </main>
+        </div>
       </div>
-    </div>
+
+      {hasReportContent(report) && <PrintableReport report={report} />}
+    </>
   );
 };
 
