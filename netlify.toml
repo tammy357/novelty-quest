@@ -1,6 +1,9 @@
 [build]
+  command = "npm run build"
   publish = "dist"
+  functions = "netlify/functions"
 
+# The SPA calls POST /api/research; Netlify Functions live under /.netlify/functions/.
 [[redirects]]
   from = "/api/*"
   to = "/.netlify/functions/:splat"
