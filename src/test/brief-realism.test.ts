@@ -248,6 +248,22 @@ describe("catalogue resolution", () => {
     ).toBe("DCAS9P300");
   });
 
+  it("rejects handbook PDFs and catalogue numbers with no digits", () => {
+    expect(
+      matchCatalogueHit(
+        [
+          {
+            title: "Gibco cell culture basics handbook",
+            url: "https://documents.thermofisher.com/TFS-Assets/BID/Handbooks/gibco-cell-culture-basics-handbook.pdf",
+            content: "Hygromycin selection media International",
+          },
+        ],
+        "Hygromycin selection media",
+      ),
+    ).toBeNull();
+    expect(extractCatalogueNumber("product ional International")).toBeUndefined();
+  });
+
   it("sources supplier and catalogue without claiming the model price", () => {
     const resolved = applyCatalogueMatch(line({ item: "dCas9-p300 plasmid", cost: 200 }), {
       supplier: "Sigma-Aldrich",
@@ -291,6 +307,30 @@ describe("product page extract", () => {
     const extract = parseProductPage("£218.00 Estimated to ship on October 20, 2026");
     expect(extract.listedPrice).toBe(218);
     expect(listedPriceIsSourced(extract)).toBe(false);
+  });
+
+  it("reads pack size from Sigma packaging copy and ignores a shipping-threshold price", () => {
+    const extract = parseProductPage(
+      [
+        "Sigma CRISPR dCas9-p300 Activator Expression Plasmid",
+        "packaging. vial of 50 μL ; concentration. 20 ng/μL in TE buffer; DNA (1μg of plasmid DNA)",
+        "Take advantage of free shipping for any order totaling over $450.",
+      ].join("\n"),
+    );
+    expect(extract.packSize).toMatch(/50/);
+    expect(listedPriceIsSourced(extract)).toBe(false);
+  });
+
+  it("takes the pack-row price, not a site-wide shipping offer", () => {
+    const extract = parseProductPage(
+      [
+        "Free shipping for any order totaling over $450.",
+        "| E6420S | Not Applicable | 24 reactions | $1,404.00 | $1,404.00 |",
+      ].join("\n"),
+    );
+    expect(extract.packSize).toMatch(/24 reactions/i);
+    expect(extract.listedPrice).toBe(1404);
+    expect(listedPriceIsSourced(extract)).toBe(true);
   });
 });
 

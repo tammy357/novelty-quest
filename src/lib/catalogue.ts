@@ -14,6 +14,7 @@ export interface CatalogueMatch {
   catalogueNumber?: string;
   url: string;
   priceGbp?: number;
+  snippet?: string;
 }
 
 const HOST_SUPPLIER: Array<{ host: string; supplier: string }> = [
@@ -65,13 +66,37 @@ export function extractCatalogueNumber(text: string): string | undefined {
   const match = CATALOGUE_NUMBER.exec(text);
   if (match) {
     const value = match[1].replace(/[.,;]+$/, "");
-    if (value.length >= 3) return value;
+    if (isPlausibleCatalogueNumber(value)) return value;
   }
   const fromUrl =
     text.match(/\/product\/(?:sigma|mm|roche)\/([a-z0-9-]+)/i) ||
     text.match(/\/catalog\/product\/([a-z0-9-]+)/i) ||
-    text.match(/\/en-gb\/products\/([a-z0-9-]+)/i);
-  return fromUrl ? fromUrl[1].toUpperCase() : undefined;
+    text.match(/\/en-gb\/products\/([a-z0-9-]+)/i) ||
+    text.match(/\/products\/([a-z]{1,6}\d[a-z0-9-]*)/i);
+  if (!fromUrl) return undefined;
+  const value = fromUrl[1].toUpperCase();
+  return isPlausibleCatalogueNumber(value) ? value : undefined;
+}
+
+function isPlausibleCatalogueNumber(value: string): boolean {
+  return value.length >= 3 && value.length <= 24 && /[0-9]/.test(value);
+}
+
+/** Product SKU pages only — not PDFs, search indexes, or handbooks. */
+export function isCatalogueProductUrl(url: string): boolean {
+  try {
+    const path = new URL(url).pathname.toLowerCase();
+    if (/\.pdf$/.test(path)) return false;
+    if (/\/(document|documents|technical-documents|technical-article|search|handbook|tfs-assets|libraryfiles)\b/.test(path)) {
+      return false;
+    }
+    if (/\/product\/(sigma|mm|roche)\//.test(path)) return true;
+    if (/\/products\/[a-z]{1,6}\d[a-z0-9-]*/.test(path)) return true;
+    if (/\/catalog\/product\//.test(path)) return true;
+    return /\/product\//.test(path);
+  } catch {
+    return false;
+  }
 }
 
 export function pickCatalogueTarget(budget: BudgetItem[]): BudgetItem | null {
@@ -112,6 +137,7 @@ export function matchCatalogueHit(hits: CatalogueHit[], itemName: string): Catal
   for (const hit of hits) {
     const supplier = supplierFromCatalogueUrl(hit.url);
     if (!supplier) continue;
+    if (!isCatalogueProductUrl(hit.url)) continue;
     const blob = `${hit.title} ${hit.content}`.toLowerCase();
     const mentionsItem = needle.length === 0 || needle.some((token) => blob.includes(token));
     if (!mentionsItem) continue;
@@ -119,6 +145,7 @@ export function matchCatalogueHit(hits: CatalogueHit[], itemName: string): Catal
       supplier,
       catalogueNumber: extractCatalogueNumber(`${hit.url} ${hit.title} ${hit.content}`),
       url: hit.url,
+      snippet: `${hit.title}\n${hit.content}`,
     };
   }
   return null;

@@ -13,7 +13,8 @@ export interface ProductExtract {
 const PACK_RE =
   /(\d+(?:\.\d+)?(?:\s*[×x]\s*\d+(?:\.\d+)?)?\s*(?:µg|ug|μg|mg|g|kg|mL|ml|µL|μL|uL|L|reactions?|rxns?))\b/i;
 
-const FROM_PRICE = /\b(?:from|starting at|as low as|list price from)\b/i;
+const SKIP_PRICE_CONTEXT =
+  /\b(from|starting at|as low as|over|under|more than|less than|orders? totaling|free shipping|save|up to|list price from)\b/i;
 
 /**
  * Parse a fetched product page for listed price, pack size, and availability.
@@ -22,7 +23,7 @@ const FROM_PRICE = /\b(?:from|starting at|as low as|list price from)\b/i;
  */
 export function parseProductPage(text: string, now = new Date()): ProductExtract {
   const packSize = matchPackSize(text);
-  const price = matchListedPrice(text);
+  const price = matchListedPrice(text, packSize);
   const availability = matchAvailability(text, now);
 
   const extract: ProductExtract = {};
@@ -57,6 +58,9 @@ export function listedPriceToGbp(amount: number, currency: string): number {
 }
 
 function matchPackSize(text: string): string | undefined {
+  const vial =
+    /(?:packaging[:\s]+)?vial of\s+(\d+(?:\.\d+)?\s*(?:µg|ug|μg|mg|µL|μL|uL|mL|ml))/i.exec(text);
+  if (vial) return normalisePack(vial[1]);
   const labelled =
     /(?:pack(?:\s*size)?|size|quantity)\s*[:.]?\s*(\d+(?:\.\d+)?\s*(?:µg|ug|μg|mg|g|kg|mL|ml|µL|μL|uL|L|reactions?|rxns?))/i.exec(
       text,
@@ -70,13 +74,37 @@ function normalisePack(value: string): string {
   return value.replace(/\s+/g, " ").replace(/\bug\b/i, "µg").replace(/μg/g, "µg").trim();
 }
 
-function matchListedPrice(text: string): { amount: number; currency: string } | null {
-  if (FROM_PRICE.test(text.slice(0, 400))) {
-    // A "from £X" teaser is not a pack-listed price.
+function matchListedPrice(text: string, packSize?: string): { amount: number; currency: string } | null {
+  if (packSize) {
+    for (const line of text.split(/\n+/)) {
+      if (!line.toLowerCase().includes(packSize.toLowerCase()) && !sharesPackUnit(line, packSize)) {
+        continue;
+      }
+      const onLine = pricesIn(line).filter((candidate) => !SKIP_PRICE_CONTEXT.test(prefix(line, candidate.index)));
+      if (onLine.length > 0) {
+        const gbp = onLine.find((c) => c.currency === "GBP");
+        return gbp ?? onLine[0];
+      }
+    }
   }
 
-  const candidates: Array<{ amount: number; currency: string; index: number }> = [];
+  const candidates = pricesIn(text).filter((candidate) => !SKIP_PRICE_CONTEXT.test(prefix(text, candidate.index)));
+  if (candidates.length === 0) return null;
+  const gbp = candidates.find((c) => c.currency === "GBP");
+  return gbp ?? candidates[0];
+}
 
+function sharesPackUnit(line: string, packSize: string): boolean {
+  const unit = packSize.replace(/^[\d.\s×x]+/i, "").trim().toLowerCase();
+  return unit.length > 2 && line.toLowerCase().includes(unit);
+}
+
+function prefix(text: string, index: number): string {
+  return text.slice(Math.max(0, index - 40), index);
+}
+
+function pricesIn(text: string): Array<{ amount: number; currency: string; index: number }> {
+  const candidates: Array<{ amount: number; currency: string; index: number }> = [];
   const patterns: Array<[RegExp, string]> = [
     [/(?:£|GBP\s*)(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?)/gi, "GBP"],
     [/(?:\$|USD\s*)(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?)/gi, "USD"],
@@ -90,18 +118,12 @@ function matchListedPrice(text: string): { amount: number; currency: string } | 
     while ((match = pattern.exec(text)) !== null) {
       const amount = Number(match[1].replace(/,/g, ""));
       if (!Number.isFinite(amount) || amount <= 0) continue;
-      const window = text.slice(Math.max(0, match.index - 24), match.index);
-      if (FROM_PRICE.test(window)) continue;
       const resolved = currency || match[2]?.toUpperCase();
       if (!resolved) continue;
       candidates.push({ amount, currency: resolved, index: match.index });
     }
   }
-
-  if (candidates.length === 0) return null;
-
-  const gbp = candidates.find((c) => c.currency === "GBP");
-  return gbp ?? candidates[0];
+  return candidates;
 }
 
 function matchAvailability(

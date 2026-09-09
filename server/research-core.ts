@@ -185,7 +185,8 @@ async function resolveHighestCostCatalogue(
       if (!match) continue;
       allowedUrls.add(match.url);
       const page = await fetchProductPageText(match.url, apiKey);
-      const extract = page ? parseProductPage(page) : undefined;
+      const text = page || match.snippet;
+      const extract = text ? parseProductPage(text) : undefined;
       current[index] = applyCatalogueMatch(current[index], match, extract);
     } catch {
       continue;
