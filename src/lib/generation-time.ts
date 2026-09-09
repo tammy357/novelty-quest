@@ -18,6 +18,7 @@ const CLOCKS: Array<{ pattern: RegExp; clock: OrganismClock }> = [
 const WHOLE_ORGANISM =
   /\b(transgenic|transform(?:ation|ed)|regenerat|T0\b|T1\b|T2\b|seed-to-seed|grain yield|whole[- ]plant|field trial|knockout|knock-in|overexpress)\b/i;
 
+const PREFERRED_BOTTLENECK = /\b(yield|grain|T1\b|T0\b|regenerat|field)\b/i;
 const BOTTLENECK =
   /\b(yield|grain|T1\b|T0\b|regenerat|transform|field|phenotype|drought|seed)\b/i;
 
@@ -69,8 +70,12 @@ export function applyBiologicalTimescale(hypothesis: string, protocol: ProtocolS
 }
 
 function bottleneckIndex(protocol: ProtocolStep[]): number {
-  const named = protocol.findIndex((step) => BOTTLENECK.test(`${step.title} ${step.detail}`));
+  const preferred = protocol.findIndex((step) => PREFERRED_BOTTLENECK.test(step.title));
+  if (preferred >= 0) return preferred;
+  const named = protocol.findIndex((step) => BOTTLENECK.test(step.title));
   if (named >= 0) return named;
+  const inDetail = protocol.findIndex((step) => BOTTLENECK.test(`${step.title} ${step.detail}`));
+  if (inDetail >= 0) return inDetail;
   return protocol.reduce((best, step, i, all) => {
     return durationToHours(step.duration) > durationToHours(all[best].duration) ? i : best;
   }, 0);
