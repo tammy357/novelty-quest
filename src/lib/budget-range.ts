@@ -1,4 +1,5 @@
 import type { BudgetItem } from "../types/research";
+import { budgetFields } from "./provenance";
 
 /** Estimated lines are a point guess; the displayed range uses these factors. */
 export const ESTIMATE_LOW_FACTOR = 0.7;
@@ -9,6 +10,10 @@ export interface BudgetRange {
   high: number;
   point: number;
   hasEstimates: boolean;
+}
+
+export function isPriceEstimated(item: BudgetItem): boolean {
+  return budgetFields(item).price.kind !== "sourced";
 }
 
 export function budgetTotal(items: BudgetItem[]): number {
@@ -24,7 +29,7 @@ export function budgetRange(items: BudgetItem[]): BudgetRange {
   for (const item of items) {
     const cost = Number.isFinite(item.cost) ? item.cost : 0;
     point += cost;
-    if (item.provenance.kind === "estimated") {
+    if (isPriceEstimated(item)) {
       hasEstimates = true;
       low += cost * ESTIMATE_LOW_FACTOR;
       high += cost * ESTIMATE_HIGH_FACTOR;

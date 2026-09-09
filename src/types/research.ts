@@ -20,6 +20,11 @@ export interface EvidencePaper {
   /** Search-engine relevance in [0, 1], when known. */
   score?: number;
   tier: SourceTier;
+  sameIntervention?: boolean;
+  sameSystem?: boolean;
+  sameEndpoint?: boolean;
+  priorVerdict?: "exact" | "partial" | "no";
+  priorReason?: string;
 }
 
 export interface ProtocolQuantity {
@@ -39,13 +44,31 @@ export interface ProtocolStep {
   quantities: ProtocolQuantity[];
 }
 
+export interface BudgetFieldProvenance {
+  supplier: Provenance;
+  catalogueNumber: Provenance;
+  price: Provenance;
+  leadTime: Provenance;
+}
+
 export interface BudgetItem {
   item: string;
   supplier: string;
   cat: string;
+  /** GBP point figure used for totals. Sourced only when fields.price is sourced. */
   cost: number;
+  /** Identity of the line (supplier/catalogue URL). Not a claim that price was verified. */
   provenance: Provenance;
   catalogueNumber?: string;
+  fields: BudgetFieldProvenance;
+  packSize?: string;
+  listedCurrency?: string;
+  listedPrice?: number;
+  leadWeeks?: number;
+  leadLabel?: string;
+  leadSourcedDate?: string;
+  /** True when this item's sourced lead is the longest in the campaign. */
+  criticalPath?: boolean;
 }
 
 export interface TimelineTask {
@@ -83,6 +106,8 @@ export interface ResearchResponse {
   /** Internal blend used in tests; the brief shows noveltyLabel + overlap instead. */
   score: number;
   noveltyLabel: NoveltyLabel;
+  /** Which branch of the novelty rule produced the label. */
+  noveltyRule: string;
   /** Claim-to-literature closeness in [0, 1]. This is the only novelty number shown. */
   overlap: number;
   rationale?: string;

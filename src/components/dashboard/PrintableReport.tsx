@@ -10,8 +10,8 @@ import {
   type ResearchReport,
 } from "@/lib/report";
 import { budgetRange } from "@/lib/budget-range";
-import { currencyLabel } from "@/lib/currency";
-import { estimated } from "@/lib/provenance";
+import { currencyLabel, formatListedMoney } from "@/lib/currency";
+import { estimated, budgetFields, BUDGET_FIELD_DEFAULT, PROTOCOL_DURATION_DEFAULT } from "@/lib/provenance";
 import { sourceTierLabel } from "@/lib/source-tier";
 
 const STATUS_INK: Record<string, string> = {
@@ -141,10 +141,15 @@ export const PrintableReport = ({ report }: { report: ResearchReport }) => {
           <div className="font-mono text-[8pt] uppercase tracking-[0.16em] text-black/55">
             Recommended next step
           </div>
-          <p className="mt-[1.5mm] text-[10.5pt] leading-[1.5]">{verdict.recommendation}</p>
-          {report.scoreProvenance?.assumption && (
-            <p className="prov-assump mt-[1.5mm]">{report.scoreProvenance.assumption}</p>
+            <p className="mt-[1.5mm] text-[10.5pt] leading-[1.5]">{verdict.recommendation}</p>
+          {report.noveltyRule && (
+            <p className="mt-[1.5mm] font-mono text-[8pt] uppercase tracking-[0.12em] text-black/55">
+              Rule fired · {report.noveltyRule}
+            </p>
           )}
+          {report.scoreProvenance?.assumption && (
+              <p className="prov-assump mt-[1.5mm]">{report.scoreProvenance.assumption}</p>
+            )}
         </div>
       </Section>
 
@@ -162,6 +167,13 @@ export const PrintableReport = ({ report }: { report: ResearchReport }) => {
                   </a>
                   <span className="mt-[0.5mm] block font-mono text-[7.5pt] uppercase tracking-[0.12em] text-black/55">
                     {sourceTierLabel(paper.tier)}
+                    {paper.priorVerdict === "exact"
+                      ? " · same intervention, system, endpoint — yes"
+                      : paper.priorVerdict === "partial"
+                        ? ` · intervention ${paper.sameIntervention ? "yes" : "no"} · system ${paper.sameSystem ? "yes" : "no"} · endpoint ${paper.sameEndpoint ? "yes" : "no"}`
+                        : paper.priorVerdict === "no"
+                          ? " · same intervention, system, endpoint — no"
+                          : ""}
                   </span>
                   <span className="mt-[0.3mm] block break-all font-mono text-[7.5pt] text-black/50">
                     {paper.url}
@@ -187,6 +199,7 @@ export const PrintableReport = ({ report }: { report: ResearchReport }) => {
               </p>
             </div>
           )}
+          <p className="mt-[3mm] font-mono text-[8pt] text-black/55">{PROTOCOL_DURATION_DEFAULT}</p>
           <ol className="mt-[3mm]">
             {report.protocol.map((step, i) => (
               <li
@@ -223,7 +236,7 @@ export const PrintableReport = ({ report }: { report: ResearchReport }) => {
 
                 <div className="mt-[2mm] font-mono text-[8pt] uppercase tracking-[0.12em] text-black/55">
                   Technique · {step.technique} · confidence {step.confidence}
-                  {step.confidenceReason ? ` — ${step.confidenceReason}` : ""}
+                  {step.confidence === "low" && step.confidenceReason ? ` — ${step.confidenceReason}` : ""}
                 </div>
 
                 <div className="mt-[2.5mm] flex items-center gap-[2mm] font-mono text-[8pt] uppercase tracking-[0.12em] text-black/40">
@@ -263,56 +276,81 @@ export const PrintableReport = ({ report }: { report: ResearchReport }) => {
 
       {report.budget.length > 0 && (
         <Section index={nextIndex()} title="Budget">
+          <p className="mt-[3mm] font-mono text-[8pt] text-black/55">{BUDGET_FIELD_DEFAULT}</p>
           <table className="mt-[3mm] w-full border-collapse text-[10pt]">
             <thead>
               <tr className="border-b border-black/40 text-left font-mono text-[8pt] uppercase tracking-[0.12em] text-black/55">
                 <th className="py-[1.5mm] font-normal">Item</th>
                 <th className="py-[1.5mm] font-normal">Supplier</th>
-                <th className="py-[1.5mm] font-normal">Category</th>
-                <th className="py-[1.5mm] text-right font-normal">Cost</th>
+                <th className="py-[1.5mm] font-normal">Catalogue</th>
+                <th className="py-[1.5mm] font-normal">Lead</th>
+                <th className="py-[1.5mm] text-right font-normal">Price</th>
               </tr>
             </thead>
             <tbody>
-              {report.budget.map((item, i) => (
+              {report.budget.map((item, i) => {
+                const fields = budgetFields(item);
+                const listed =
+                  fields.price.kind === "sourced" &&
+                  typeof item.listedPrice === "number" &&
+                  item.listedCurrency
+                    ? `${formatListedMoney(item.listedPrice, item.listedCurrency)}${
+                        item.packSize ? ` / ${item.packSize}` : ""
+                      }`
+                    : reportMoney(report, item.cost);
+                const lead =
+                  item.leadLabel ??
+                  (item.leadWeeks ? `${item.leadWeeks} wk` : "—");
+                return (
                   <tr key={`${item.item}-${i}`} className="break-inside-avoid border-b border-black/12">
                     <td className="py-[1.8mm] pr-[3mm] align-top">
                       {item.item}
-                      {item.catalogueNumber && (
-                        <span className="mt-[0.4mm] block font-mono text-[7.5pt] text-black/55">
-                          cat. {item.catalogueNumber}
+                      {item.criticalPath && (
+                        <span className="mt-[0.4mm] block font-mono text-[7.5pt] uppercase tracking-[0.12em] text-black/55">
+                          critical path
                         </span>
                       )}
-                      {item.provenance.kind === "sourced" && item.provenance.url && (
-                        <a
-                          href={item.provenance.url}
-                          className="mt-[0.5mm] block font-mono text-[7.5pt] text-black/50 no-underline"
-                        >
-                          sourced · {item.provenance.url}
-                        </a>
+                      {item.packSize && fields.price.kind !== "sourced" && (
+                        <span className="mt-[0.4mm] block font-mono text-[7.5pt] text-black/55">
+                          pack {item.packSize}
+                        </span>
                       )}
                     </td>
                     <td className="py-[1.8mm] pr-[3mm] align-top text-black/70">
-                      <ProvenanceMark provenance={item.provenance} showAssumption={false}>
+                      <ProvenanceMark provenance={fields.supplier}>
                         {item.supplier}
                       </ProvenanceMark>
                       <span className="mt-[0.4mm] block font-mono text-[7pt] uppercase tracking-[0.12em] text-black/45">
-                        {item.provenance.kind === "sourced" ? "SOURCED" : "ESTIMATED"}
+                        {fields.supplier.kind === "sourced" ? "SOURCED" : "ESTIMATED"}
                       </span>
                     </td>
-                    <td className="py-[1.8mm] pr-[3mm] align-top font-mono text-[8.5pt] uppercase tracking-[0.1em] text-black/55">
-                      {item.cat}
+                    <td className="py-[1.8mm] pr-[3mm] align-top">
+                      <ProvenanceMark provenance={fields.catalogueNumber}>
+                        {item.catalogueNumber ?? "—"}
+                      </ProvenanceMark>
+                      <span className="mt-[0.4mm] block font-mono text-[7pt] uppercase tracking-[0.12em] text-black/45">
+                        {fields.catalogueNumber.kind === "sourced" ? "SOURCED" : "ESTIMATED"}
+                      </span>
+                    </td>
+                    <td className="py-[1.8mm] pr-[3mm] align-top">
+                      <ProvenanceMark provenance={fields.leadTime}>{lead}</ProvenanceMark>
+                      <span className="mt-[0.4mm] block font-mono text-[7pt] uppercase tracking-[0.12em] text-black/45">
+                        {fields.leadTime.kind === "sourced" ? "SOURCED" : "ESTIMATED"}
+                      </span>
                     </td>
                     <td className="py-[1.8mm] text-right align-top font-mono tabular-nums">
-                      <ProvenanceMark provenance={item.provenance}>
-                        {reportMoney(report, item.cost)}
-                      </ProvenanceMark>
+                      <ProvenanceMark provenance={fields.price}>{listed}</ProvenanceMark>
+                      <span className="mt-[0.4mm] block font-mono text-[7pt] uppercase tracking-[0.12em] text-black/45">
+                        {fields.price.kind === "sourced" ? "SOURCED" : "ESTIMATED"}
+                      </span>
                     </td>
                   </tr>
-              ))}
+                );
+              })}
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-black">
-                <td colSpan={3} className="py-[2mm] font-mono text-[8.5pt] uppercase tracking-[0.14em]">
+                <td colSpan={4} className="py-[2mm] font-mono text-[8.5pt] uppercase tracking-[0.14em]">
                   {range.hasEstimates
                     ? `Total range · ${currencyLabel(report.currency)}`
                     : `Total · ${currencyLabel(report.currency)}`}
@@ -354,8 +392,8 @@ export const PrintableReport = ({ report }: { report: ResearchReport }) => {
           <p className="mt-[3mm] font-mono text-[7.5pt] leading-[1.5] text-black/55">
             {rateProvenance(report)}
             {range.hasEstimates
-              ? " Total is a range because at least one line is estimated (0.7–1.45× the point guess on those lines)."
-              : " All lines sourced."}{" "}
+              ? " Total is a range because at least one price is estimated (0.7–1.45× the point guess on those lines)."
+              : " All prices sourced from fetched product pages."}{" "}
             Confirm against a live quotation before raising a purchase order.
           </p>
         </Section>

@@ -1,7 +1,7 @@
 import { ChevronRight, CircleDot, Clock, FlaskConical } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { protocolDuration } from "@/lib/report";
-import { estimated } from "@/lib/provenance";
+import { estimated, PROTOCOL_DURATION_DEFAULT } from "@/lib/provenance";
 import { ProvenanceMark } from "@/components/dashboard/ProvenanceMark";
 import type { GovernanceNotice, ProtocolStep } from "@/types/research";
 
@@ -66,6 +66,10 @@ export const ExperimentalProtocol = ({
             </button>
           </div>
         </header>
+
+        {displaySteps.length > 0 && (
+          <p className="mb-4 font-mono text-[10px] text-muted-foreground">{PROTOCOL_DURATION_DEFAULT}</p>
+        )}
 
         {governance && (
           <div className="mb-5 rounded-sm border border-ink/30 bg-secondary/30 px-4 py-3">
@@ -150,7 +154,7 @@ export const ExperimentalProtocol = ({
                       Details <ChevronRight className="h-3 w-3" />
                     </button>
                   </div>
-                  {s.confidenceReason && (
+                  {s.confidence === "low" && s.confidenceReason && (
                     <p className="mt-1 font-mono text-[10px] text-muted-foreground">
                       {s.confidence} — {s.confidenceReason}
                     </p>

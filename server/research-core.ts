@@ -17,7 +17,7 @@ import {
   blendNoveltyScore,
   literatureNoveltyScore,
   literatureOverlap,
-  noveltyLabel,
+  noveltyDecision,
 } from "../src/lib/novelty-score";
 import {
   SCORE_ASSUMPTION,
@@ -28,9 +28,23 @@ import {
   normalizeQuantity,
   sanitizeBudgetItem,
 } from "../src/lib/provenance";
-import { deriveRoadmap } from "../src/lib/roadmap";
+import { fetchProductPageText, parseProductPage } from "../src/lib/product-extract";
+import { deriveRoadmap, markCriticalPath, roadmapLeadFromBudget } from "../src/lib/roadmap";
 import { classifySourceTier, sortPapersByTier } from "../src/lib/source-tier";
 import { buildSynthesisPrompt } from "../src/lib/synthesis-prompt";
+import { buildConfidencePrompt, parseConfidenceAssignment } from "../src/lib/confidence-pass";
+import {
+  applyBiologicalTimescale,
+  forceHingeLow,
+  hasLowConfidence,
+} from "../src/lib/generation-time";
+import {
+  attachVerdicts,
+  buildPriorVerdictPrompt,
+  isExactPrior,
+  isPartialPrior,
+  parsePriorVerdicts,
+} from "../src/lib/prior-verdicts";
 
 export type ServerEnv = {
   tavilyApiKey?: string;
@@ -120,22 +134,41 @@ export async function buildResearchBundle(
 
   const papers = await searchTavily(request.hypothesis, env.tavilyApiKey);
   const allowedUrls = new Set(papers.map((paper) => paper.url));
-  const overlap = literatureOverlap(request.hypothesis, papers);
-  const literature = literatureNoveltyScore(request.hypothesis, papers);
-  const plan = await synthesizePlan(request.hypothesis, papers, env, allowedUrls);
-  const score = blendNoveltyScore({
-    literature,
-    judged: plan.judgedScore,
-    directPriors: plan.directPriors,
+  const scoringHits = papers.filter((paper) => {
+    const tier = classifySourceTier(paper.url);
+    return tier === "peer-reviewed" || tier === "preprint";
   });
+  const overlap = literatureOverlap(request.hypothesis, scoringHits);
+  const literature = literatureNoveltyScore(request.hypothesis, scoringHits);
+  const plan = await synthesizePlan(request.hypothesis, papers, env, allowedUrls);
 
-  const quantities = plan.protocol.flatMap((step) => step.quantities.map((quantity) => quantity.label));
-  let budget = fillImpliedBudgetItems(quantities, plan.budget);
-  budget = await resolveHighestCostCatalogue(budget, env.tavilyApiKey, allowedUrls);
+  let protocol = applyBiologicalTimescale(request.hypothesis, plan.protocol);
+  const timescaleLocked = new Set(
+    protocol
+      .filter((step) => step.durationProvenance.assumption?.includes("generation time"))
+      .map((step) => step.title),
+  );
+  protocol = await assignStepConfidence(request.hypothesis, protocol, env);
+  if (!hasLowConfidence(protocol)) {
+    protocol = await assignStepConfidence(request.hypothesis, protocol, env);
+  }
+  if (timescaleLocked.size > 0) {
+    protocol = protocol.map((step) =>
+      timescaleLocked.has(step.title)
+        ? {
+            ...step,
+            confidence: "low" as const,
+            confidenceReason: step.confidenceReason.includes("generation time")
+              ? step.confidenceReason
+              : `Duration was revised to respect the organism's generation time. ${step.confidenceReason}`,
+          }
+        : step,
+    );
+  }
+  if (!hasLowConfidence(protocol)) {
+    protocol = forceHingeLow(protocol);
+  }
 
-  const protocol = plan.protocol;
-  const roadmap = deriveRoadmap(protocol);
-  const governance = detectGovernance(request.hypothesis, protocol);
   const labelledPapers = sortPapersByTier(
     papers.map(({ title, url, score: paperScore }) => ({
       title,
@@ -144,14 +177,34 @@ export async function buildResearchBundle(
       tier: classifySourceTier(url),
     })),
   );
+  const verdicts = await judgePaperPriors(request.hypothesis, papers, labelledPapers, env);
+  const papersWithVerdicts = attachVerdicts(labelledPapers, verdicts);
+  const exactPapers = verdicts.filter(isExactPrior).length;
+  const partialPapers = verdicts.filter(isPartialPrior).length;
+  const decision = noveltyDecision({ overlap, exactPapers, partialPapers });
+  const score = blendNoveltyScore({
+    literature,
+    judged: plan.judgedScore,
+    directPriors: exactPapers,
+  });
+
+  const quantities = protocol.flatMap((step) => step.quantities.map((quantity) => quantity.label));
+  let budget = fillImpliedBudgetItems(quantities, plan.budget);
+  budget = await resolveHighestCostCatalogue(budget, env.tavilyApiKey, allowedUrls);
+  budget = markCriticalPath(budget);
+
+  const lead = roadmapLeadFromBudget(budget);
+  const roadmap = deriveRoadmap(protocol, lead);
+  const governance = detectGovernance(request.hypothesis, protocol);
 
   return {
     score,
-    noveltyLabel: noveltyLabel(overlap, plan.directPriors ?? 0),
+    noveltyLabel: decision.label,
+    noveltyRule: decision.rule,
     overlap: Number(overlap.toFixed(2)),
     rationale: plan.rationale,
     scoreProvenance: estimated(SCORE_ASSUMPTION),
-    papers: labelledPapers,
+    papers: papersWithVerdicts,
     protocol,
     governance,
     failures: plan.failures,
@@ -169,17 +222,22 @@ async function resolveHighestCostCatalogue(
   allowedUrls: Set<string>,
 ): Promise<BudgetItem[]> {
   const targets = pickCatalogueTargets(budget, 6);
-  let current = budget;
+  let current = [...budget];
 
   for (const target of targets) {
+    const index = current.findIndex(
+      (item) => item.item === target.item && item.cat === target.cat && item.cost === target.cost,
+    );
+    if (index < 0) continue;
     try {
       const hits = await searchTavily(catalogueSearchQuery(target.item), apiKey, 5);
       const match = matchCatalogueHit(hits, target.item);
       if (!match) continue;
       allowedUrls.add(match.url);
-      const resolved = applyCatalogueMatch(target, match);
-      current = current.map((item) => (item === target ? resolved : item));
-      return current;
+      const page = await fetchProductPageText(match.url, apiKey);
+      const text = page || match.snippet;
+      const extract = text ? parseProductPage(text) : undefined;
+      current[index] = applyCatalogueMatch(current[index], match, extract);
     } catch {
       continue;
     }
@@ -314,6 +372,116 @@ function normalizeBudget(raw: unknown, allowedUrls: Set<string>): BudgetItem[] {
     .filter((item): item is BudgetItem => item !== null);
 }
 
+async function groqOutputText(
+  prompt: string,
+  apiKey: string,
+  model: string | undefined,
+  maxTokens: number,
+): Promise<string> {
+  const selectedModel = model || "openai/gpt-oss-20b";
+  const response = await fetch(GROQ_RESPONSES_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: selectedModel,
+      input: prompt,
+      max_output_tokens: maxTokens,
+      temperature: 0.2,
+      top_p: 0.9,
+      stream: false,
+      tool_choice: "none",
+      reasoning: { effort: "low" },
+      text: { format: { type: "json_object" } },
+    }),
+  });
+
+  if (!response.ok) {
+    const bodyText = await response.text();
+    throw new Error(`Groq API error: ${response.status} ${bodyText}`);
+  }
+
+  const data = await response.json();
+  const rawTexts: string[] = [];
+  if (Array.isArray(data.output)) {
+    for (const item of data.output) {
+      if (Array.isArray(item.content)) {
+        for (const content of item.content) {
+          if (typeof content?.text === "string" && content.type === "output_text") {
+            rawTexts.push(content.text);
+          }
+        }
+      }
+    }
+  }
+  const raw = rawTexts.join("\n").trim();
+  if (!raw) {
+    throw new Error("Groq returned no output text.");
+  }
+  return raw;
+}
+
+async function modelJson(
+  prompt: string,
+  env: ServerEnv,
+  maxTokens = 900,
+): Promise<Record<string, unknown> | null> {
+  try {
+    let raw = "";
+    if (env.groqApiKey) {
+      raw = await groqOutputText(prompt, env.groqApiKey, env.groqModel, maxTokens);
+    } else if (env.googleGenerativeAiApiKey) {
+      const selectedModel = env.geminiModel || DEFAULT_MODEL;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:generateContent?key=${env.googleGenerativeAiApiKey}`;
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
+        }),
+      });
+      if (!response.ok) return null;
+      const data = (await response.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      raw = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+    }
+    const fragment = extractJsonObject(raw);
+    return fragment ? (JSON.parse(fragment) as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function assignStepConfidence(
+  hypothesis: string,
+  protocol: ProtocolStep[],
+  env: ServerEnv,
+): Promise<ProtocolStep[]> {
+  if (protocol.length === 0) return protocol;
+  const parsed = await modelJson(buildConfidencePrompt(hypothesis, protocol), env, 900);
+  if (!parsed) return protocol;
+  return parseConfidenceAssignment(parsed, protocol);
+}
+
+async function judgePaperPriors(
+  hypothesis: string,
+  hits: EvidenceHit[],
+  papers: ResearchResponse["papers"],
+  env: ServerEnv,
+): Promise<ReturnType<typeof parsePriorVerdicts>> {
+  const promptPapers = papers.slice(0, 5).map((paper) => {
+    const hit = hits.find((entry) => entry.url === paper.url);
+    return { title: paper.title, url: paper.url, snippet: hit?.content ?? "" };
+  });
+  const parsed = await modelJson(buildPriorVerdictPrompt(hypothesis, promptPapers), env, 900);
+  if (!parsed) return parsePriorVerdicts({}, papers);
+  return parsePriorVerdicts(parsed, papers);
+}
+
 function parsePlan(raw: string, allowedUrls: Set<string>): PlanShape {
   const jsonFragment = extractJsonObject(raw);
   if (!jsonFragment) {
@@ -358,59 +526,7 @@ async function synthesizePlanWithGroq(
   allowedUrls: Set<string>,
 ): Promise<PlanShape> {
   const selectedModel = model || "openai/gpt-oss-20b";
-
-  const response = await fetch(GROQ_RESPONSES_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: selectedModel,
-      input: prompt,
-      max_output_tokens: 3500,
-      temperature: 0.2,
-      top_p: 0.9,
-      stream: false,
-      tool_choice: "none",
-      reasoning: { effort: "low" },
-      text: { format: { type: "json_object" } },
-    }),
-  });
-
-  if (!response.ok) {
-    const bodyText = await response.text();
-    throw new Error(`Groq API error: ${response.status} ${bodyText}`);
-  }
-
-  const data = await response.json();
-
-  const rawTexts: string[] = [];
-  if (Array.isArray(data.output)) {
-    for (const item of data.output) {
-      if (Array.isArray(item.content)) {
-        for (const content of item.content) {
-          if (typeof content?.text === "string" && content.type === "output_text") {
-            rawTexts.push(content.text);
-          }
-        }
-      }
-    }
-  }
-
-  const raw = rawTexts.join("\n").trim();
-  if (!raw) {
-    if (data.status === "incomplete") {
-      const reason = data.incomplete_details?.reason ?? "unknown";
-      throw new Error(
-        `Groq stopped before emitting a plan (reason: ${reason}). Try raising max_output_tokens.`,
-      );
-    }
-    throw new Error(
-      `Groq returned no output text. Response: ${JSON.stringify(data).slice(0, 800)}`,
-    );
-  }
-
+  const raw = await groqOutputText(prompt, apiKey, selectedModel, 3500);
   return parsePlan(raw, allowedUrls);
 }
 

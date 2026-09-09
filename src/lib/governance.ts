@@ -21,6 +21,16 @@ const CUES: Cue[] = [
       /\b(controlled substance|schedule [ivx1-5]+|select agent|dual-use|opioid|fentanyl|cocaine|thc\b|cannabis|ricin|toxin listed)\b/i,
     approval: "controlled-substance or select-agent licence",
   },
+  {
+    pattern:
+      /\b(transgenic|agrobacterium-mediated|stable (?:transgenic )?lines?|T0\b|T1\b|T2\b|genetically modified|GMO\b|plant transformation|callus regeneration)\b/i,
+    approval: "contained-use / GMO notification for transgenic organism generation",
+  },
+  {
+    pattern:
+      /\b(field (?:trial|release|plot)|environmental release|deliberate release|outdoor (?:trial|plot)|uncontained release)\b/i,
+    approval: "field-release / deliberate-release consent",
+  },
 ];
 
 function haystack(hypothesis: string, protocol: ProtocolStep[]): string {
@@ -32,7 +42,8 @@ function haystack(hypothesis: string, protocol: ProtocolStep[]): string {
 
 /**
  * Detect required approvals from the hypothesis and protocol text.
- * Returns null when nothing in the campaign implicates humans, animals, or controlled reagents.
+ * Returns null when nothing in the campaign implicates humans, animals,
+ * controlled reagents, transgenic organisms, or field release.
  */
 export function detectGovernance(hypothesis: string, protocol: ProtocolStep[]): GovernanceNotice | null {
   const text = haystack(hypothesis, protocol);

@@ -1,8 +1,8 @@
 import { budgetRange, budgetTotal } from "@/lib/budget-range";
-import { convertFromBase, currencyLabel, formatMoney, type RateTable } from "@/lib/currency";
+import { convertFromBase, currencyLabel, formatListedMoney, formatMoney, type RateTable } from "@/lib/currency";
 import { durationToHours, formatWorkingDuration } from "@/lib/duration";
 import { getNoveltyVerdict } from "@/lib/novelty";
-import { estimated } from "@/lib/provenance";
+import { budgetFields, estimated } from "@/lib/provenance";
 import { sourceTierLabel } from "@/lib/source-tier";
 import type {
   BudgetItem,
@@ -23,6 +23,7 @@ export interface ResearchReport {
   generatedAt: Date;
   score: number;
   noveltyLabel: NoveltyLabel;
+  noveltyRule?: string;
   overlap: number;
   rationale?: string;
   scoreProvenance: Provenance;
@@ -146,6 +147,9 @@ export function toMarkdown(report: ResearchReport): string {
   lines.push("† sourced from retrieved literature · * estimate (assumption follows the value)");
   lines.push("");
   lines.push(`- **Prior art:** ${verdict.label}`);
+  if (report.noveltyRule) {
+    lines.push(`- **Rule fired:** ${report.noveltyRule}`);
+  }
   lines.push(
     factLine(
       "Literature overlap",
@@ -173,7 +177,15 @@ export function toMarkdown(report: ResearchReport): string {
     lines.push("");
     report.papers.forEach((paper, i) => {
       const tier = paper.tier ? sourceTierLabel(paper.tier) : "unindexed web";
-      lines.push(`${i + 1}. [${paper.title}](${paper.url}) — ${tier}`);
+      const prior =
+        paper.priorVerdict === "exact"
+          ? "exact prior (same intervention, system, and endpoint)"
+          : paper.priorVerdict === "partial"
+            ? `partial — intervention ${paper.sameIntervention ? "yes" : "no"}, system ${paper.sameSystem ? "yes" : "no"}, endpoint ${paper.sameEndpoint ? "yes" : "no"}`
+            : paper.priorVerdict === "no"
+              ? "not the same intervention, system, and endpoint"
+              : "";
+      lines.push(`${i + 1}. [${paper.title}](${paper.url}) — ${tier}${prior ? ` — ${prior}` : ""}`);
     });
     lines.push("");
   }
@@ -190,6 +202,8 @@ export function toMarkdown(report: ResearchReport): string {
       lines.push("");
     }
     lines.push(`Estimated hands-on duration: ${protocolDuration(report.protocol)}.`);
+    lines.push("");
+    lines.push("All durations in this section are model estimates unless marked.");
     lines.push("");
     report.protocol.forEach((step, i) => {
       lines.push(`### Step ${String(i + 1).padStart(2, "0")} — ${step.title}`);
@@ -220,6 +234,10 @@ export function toMarkdown(report: ResearchReport): string {
   if (report.budget.length > 0) {
     lines.push("## 4. Budget");
     lines.push("");
+    lines.push(
+      "Supplier, catalogue number, price, and lead time are estimates unless marked SOURCED.",
+    );
+    lines.push("");
     if (range.hasEstimates) {
       lines.push(
         `Total (range): **${reportMoney(report, range.low)}–${reportMoney(report, range.high)}** (${currencyLabel(report.currency)}) because at least one line is estimated.`,
@@ -228,15 +246,19 @@ export function toMarkdown(report: ResearchReport): string {
       lines.push(`Total: **${reportMoney(report, range.point)}** (${currencyLabel(report.currency)})`);
     }
     lines.push("");
-    lines.push(`| Item | Supplier | Catalogue | Category | Cost | Provenance |`);
-    lines.push(`| --- | --- | --- | --- | ---: | --- |`);
+    lines.push(`| Item | Supplier | Catalogue | Pack | Lead | Price |`);
+    lines.push(`| --- | --- | --- | --- | --- | ---: |`);
     for (const item of report.budget) {
-      const provenance =
-        item.provenance.kind === "sourced" && item.provenance.url
-          ? `sourced ${item.provenance.url}`
-          : `estimated — ${item.provenance.assumption ?? "model estimate"}`;
+      const fields = budgetFields(item);
+      const flag = (p: typeof fields.supplier) => (p.kind === "sourced" ? "SOURCED" : "ESTIMATED");
+      const listed =
+        fields.price.kind === "sourced" && typeof item.listedPrice === "number" && item.listedCurrency
+          ? `${formatListedMoney(item.listedPrice, item.listedCurrency)}${item.packSize ? ` / ${item.packSize}` : ""}`
+          : reportMoney(report, item.cost);
+      const lead =
+        item.leadLabel ?? (item.leadWeeks ? `${item.leadWeeks} weeks` : "—");
       lines.push(
-        `| ${item.item} | ${item.supplier} | ${item.catalogueNumber ?? "—"} | ${item.cat} | ${reportMoney(report, item.cost)}${factMark(item.provenance)} | ${provenance} |`,
+        `| ${item.item}${item.criticalPath ? " (critical path)" : ""} | ${item.supplier} ${flag(fields.supplier)} | ${item.catalogueNumber ?? "—"} ${flag(fields.catalogueNumber)} | ${item.packSize ?? "—"} | ${lead} ${flag(fields.leadTime)} | ${listed} ${flag(fields.price)} |`,
       );
     }
     lines.push("");
@@ -298,16 +320,18 @@ export function toBudgetCsv(report: ResearchReport): string {
   };
 
   const rows = [
-    ["Item", "Supplier", "Catalogue", "Category", `Cost (${report.currency})`, "Provenance", "Assumption or source"].join(","),
+    ["Item", "Supplier", "Catalogue", "Pack", "Lead", `Price (${report.currency})`, "Supplier provenance", "Price provenance"].join(","),
     ...report.budget.map((item) => {
+      const fields = budgetFields(item);
       return [
         escape(item.item),
         escape(item.supplier),
         escape(item.catalogueNumber ?? ""),
-        escape(item.cat),
+        escape(item.packSize ?? ""),
+        escape(item.leadLabel ?? (item.leadWeeks != null ? `${item.leadWeeks} weeks` : "")),
         Math.round(convertFromBase(item.cost, report.currency, report.rateTable)),
-        item.provenance.kind,
-        escape(item.provenance.url ?? item.provenance.assumption ?? ""),
+        fields.supplier.kind,
+        fields.price.kind,
       ].join(",");
     }),
     ["Total", "", "", Math.round(convertFromBase(budgetTotal(report.budget), report.currency, report.rateTable)), ""].join(","),

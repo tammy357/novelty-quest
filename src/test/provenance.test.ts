@@ -44,6 +44,8 @@ describe("sanitizeBudgetItem", () => {
     expect(item.item).toBe("Trehalose");
     expect(item.provenance.kind).toBe("estimated");
     expect(item.provenance.assumption).toMatch(/not a catalogue quotation/i);
+    expect(item.fields.price.kind).toBe("estimated");
+    expect(item.fields.supplier.kind).toBe("estimated");
   });
 
   it("keeps an internal cost centre on an estimate", () => {
@@ -94,6 +96,8 @@ describe("sanitizeBudgetItem", () => {
     );
     expect(item.supplier).toBe("Vendor named in paper");
     expect(item.provenance.kind).toBe("sourced");
+    expect(item.fields.supplier.kind).toBe("sourced");
+    expect(item.fields.price.kind).toBe("estimated");
   });
 });
 

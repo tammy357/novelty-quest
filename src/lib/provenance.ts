@@ -1,4 +1,11 @@
-import type { BudgetItem, FailureMode, ProtocolQuantity, Provenance, StepConfidence } from "../types/research";
+import type {
+  BudgetFieldProvenance,
+  BudgetItem,
+  FailureMode,
+  ProtocolQuantity,
+  Provenance,
+  StepConfidence,
+} from "../types/research";
 import { isInternalCostCentre } from "./suppliers";
 
 export const UNRESOLVED_SUPPLIER = "supplier not resolved";
@@ -7,10 +14,16 @@ export const DEFAULT_ESTIMATE_ASSUMPTION =
   "Model estimate; not taken from a retrieved document.";
 
 export const SCORE_ASSUMPTION =
-  "Overlap is 0.7× the strongest retrieved hit + 0.3× the mean of the top three (each hit 0.65× engine score + 0.35× token Jaccard). The label is exact match if overlap ≥ 0.40 or ≥2 listed papers already tested the claim; similar work exists if overlap ≥ 0.30 or ≥1 direct test; otherwise not found.";
+  "Overlap is 0.7× the strongest retrieved hit + 0.3× the mean of the top three (each hit 0.65× engine score + 0.35× token Jaccard), using peer-reviewed and preprint sources only. Unindexed web and repository uploads are excluded from the prior-art score. Exact match requires ≥1 paper verified as testing the same intervention, system, and endpoint; overlap ≥ 0.40 alone does not suffice.";
 
 export const PROVENANCE_KEY =
   "† sourced from retrieved literature · * estimate (assumption follows the value)";
+
+export const PROTOCOL_DURATION_DEFAULT =
+  "All durations in this section are model estimates unless marked.";
+
+export const BUDGET_FIELD_DEFAULT =
+  "Supplier, catalogue number, price, and lead time are estimates unless marked SOURCED.";
 
 const CATALOGUE_NO = /\b(?:cat(?:alogue)?\.?\s*no\.?|sku|cas(?:\s*no\.?)?)\s*[:#]?\s*[A-Za-z0-9-]+/gi;
 
@@ -55,6 +68,34 @@ export function stripCatalogueNumbers(value: string): string {
 const PLACEHOLDER_SUPPLIER =
   /^(biosup|chemlab|chem lab|acme|generic(?:\s+lab)?|labco|reagents? r us)$/i;
 
+export const PRICE_UNEXTRACTED =
+  "Price was not extracted from a fetched product page.";
+export const LEAD_UNEXTRACTED =
+  "Lead time was not extracted from a fetched product page.";
+export const CATALOGUE_UNEXTRACTED =
+  "Catalogue number was not taken from a product page.";
+export const SUPPLIER_UNRESOLVED =
+  "Supplier was not resolved against a catalogue page.";
+
+export function estimatedFields(overrides: Partial<BudgetFieldProvenance> = {}): BudgetFieldProvenance {
+  return {
+    supplier: estimated(SUPPLIER_UNRESOLVED),
+    catalogueNumber: estimated(CATALOGUE_UNEXTRACTED),
+    price: estimated(PRICE_UNEXTRACTED),
+    leadTime: estimated(LEAD_UNEXTRACTED),
+    ...overrides,
+  };
+}
+
+export function budgetFields(item: BudgetItem): BudgetFieldProvenance {
+  if (item.fields) return item.fields;
+  return estimatedFields({
+    supplier: item.provenance,
+    catalogueNumber: item.catalogueNumber ? item.provenance : estimated(CATALOGUE_UNEXTRACTED),
+    price: item.provenance,
+  });
+}
+
 export function sanitizeBudgetItem(
   item: string,
   supplier: string,
@@ -77,24 +118,32 @@ export function sanitizeBudgetItem(
       cat: cleanCat,
       cost: safeCost,
       provenance,
+      fields: estimatedFields({
+        supplier: placeholder ? estimated(SUPPLIER_UNRESOLVED) : provenance,
+        price: estimated(PRICE_UNEXTRACTED),
+        leadTime: estimated(LEAD_UNEXTRACTED),
+      }),
     };
   }
 
   const internal = isInternalCostCentre(supplier);
+  const assumption =
+    provenance.assumption && provenance.assumption !== DEFAULT_ESTIMATE_ASSUMPTION
+      ? provenance.assumption
+      : internal
+        ? "Internal cost centre; figure is a model estimate, not a quote."
+        : "Supplier and price unresolved; figure is a model estimate, not a catalogue quotation.";
+  const row = { kind: "estimated" as const, assumption };
   return {
     item: cleanItem,
     supplier: internal && !placeholder ? named : UNRESOLVED_SUPPLIER,
     cat: cleanCat,
     cost: safeCost,
-    provenance: {
-      kind: "estimated",
-      assumption:
-        provenance.assumption && provenance.assumption !== DEFAULT_ESTIMATE_ASSUMPTION
-          ? provenance.assumption
-          : internal
-            ? "Internal cost centre; figure is a model estimate, not a quote."
-            : "Supplier and price unresolved; figure is a model estimate, not a catalogue quotation.",
-    },
+    provenance: row,
+    fields: estimatedFields({
+      supplier: internal && !placeholder ? estimated(assumption) : estimated(SUPPLIER_UNRESOLVED),
+      price: estimated(assumption),
+    }),
   };
 }
 
@@ -145,6 +194,11 @@ export function normalizeFailure(raw: unknown, stepTitles: string[]): FailureMod
 }
 
 export function budgetItemHref(item: BudgetItem): string | null {
-  if (item.provenance.kind !== "sourced" || !item.provenance.url) return null;
-  return item.provenance.url;
+  const fields = budgetFields(item);
+  if (fields.supplier.kind === "sourced" && fields.supplier.url) return fields.supplier.url;
+  if (fields.catalogueNumber.kind === "sourced" && fields.catalogueNumber.url) {
+    return fields.catalogueNumber.url;
+  }
+  if (item.provenance.kind === "sourced" && item.provenance.url) return item.provenance.url;
+  return null;
 }
