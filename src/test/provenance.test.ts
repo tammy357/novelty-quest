@@ -71,6 +71,18 @@ describe("sanitizeBudgetItem", () => {
     expect(item.supplier).toBe("supplier not resolved");
   });
 
+  it("does not keep Integrated DNA Technologies on an estimate", () => {
+    const item = sanitizeBudgetItem(
+      "gRNA oligos",
+      "Integrated DNA Technologies",
+      "Reagents",
+      120,
+      { kind: "estimated" },
+      allowed,
+    );
+    expect(item.supplier).toBe("supplier not resolved");
+  });
+
   it("allows a sourced vendor only with a retrieved URL", () => {
     const item = sanitizeBudgetItem(
       "CRP antibody",

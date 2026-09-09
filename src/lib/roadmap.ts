@@ -1,10 +1,10 @@
-import type { ProtocolStep, ResearchRoadmap, TimelineTask } from "@/types/research";
+import type { ProtocolStep, ResearchRoadmap, TimelineTask } from "../types/research";
 import {
   WORKING_HOURS_PER_DAY,
   WORKING_HOURS_PER_WEEK,
   durationToHours,
   formatWorkingDuration,
-} from "@/lib/duration";
+} from "./duration";
 
 /** One week of reagent orders / instrument booking before hands-on work starts. */
 export const ROADMAP_LEAD_DAYS = 5;

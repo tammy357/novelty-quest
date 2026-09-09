@@ -1,6 +1,6 @@
-import { estimated, sourced } from "@/lib/provenance";
-import { isInternalCostCentre } from "@/lib/suppliers";
-import type { BudgetItem } from "@/types/research";
+import { estimated, sourced } from "./provenance";
+import { isInternalCostCentre } from "./suppliers";
+import type { BudgetItem } from "../types/research";
 
 export interface CatalogueHit {
   title: string;

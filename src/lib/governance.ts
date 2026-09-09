@@ -1,4 +1,4 @@
-import type { GovernanceNotice, ProtocolStep } from "@/types/research";
+import type { GovernanceNotice, ProtocolStep } from "../types/research";
 
 interface Cue {
   pattern: RegExp;

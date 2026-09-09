@@ -92,6 +92,11 @@ describe("supplier links", () => {
     expect(resolveSupplierLink("NMR", "Core facility")).toBeNull();
   });
 
+  it("does not treat DNA in a vendor name as the token n/a", () => {
+    const link = resolveSupplierLink("gRNA oligos", "Integrated DNA Technologies");
+    expect(link).not.toBeNull();
+  });
+
   it("falls back to a web search for unknown vendors", () => {
     const link = resolveSupplierLink("Specialty alloy", "Acme Metals Ltd");
     expect(link?.isDirect).toBe(false);

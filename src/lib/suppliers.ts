@@ -170,7 +170,12 @@ function normalise(value: string): string {
 function isInternalCostCentreName(value: string): boolean {
   const normalisedSupplier = normalise(value ?? "");
   if (!normalisedSupplier) return false;
-  return NON_COMMERCIAL.some((token) => normalisedSupplier === token || normalisedSupplier.includes(token));
+  return NON_COMMERCIAL.some((token) => {
+    if (token.length <= 3 || token.includes("/")) {
+      return normalisedSupplier === token || normalisedSupplier.split(" ").includes(token);
+    }
+    return normalisedSupplier === token || normalisedSupplier.includes(token);
+  });
 }
 
 export function isInternalCostCentre(supplier: string): boolean {

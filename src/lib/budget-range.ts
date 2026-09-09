@@ -1,4 +1,4 @@
-import type { BudgetItem } from "@/types/research";
+import type { BudgetItem } from "../types/research";
 
 /** Estimated lines are a point guess; the displayed range uses these factors. */
 export const ESTIMATE_LOW_FACTOR = 0.7;

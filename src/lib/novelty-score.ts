@@ -1,4 +1,4 @@
-import type { NoveltyLabel } from "@/types/research";
+import type { NoveltyLabel } from "../types/research";
 
 export interface ScoredPaper {
   title: string;

@@ -1,4 +1,4 @@
-import type { EvidencePaper, SourceTier } from "@/types/research";
+import type { EvidencePaper, SourceTier } from "../types/research";
 
 const TIER_RANK: Record<SourceTier, number> = {
   "peer-reviewed": 0,
@@ -99,6 +99,9 @@ export function classifySourceTier(url: string): SourceTier {
   if (hostMatches(host, PREPRINT_HOSTS)) return "preprint";
   if (hostMatches(host, PEER_REVIEWED_HOSTS)) return "peer-reviewed";
   if (/\/pmc\d+/i.test(path) || host.includes("pubmed")) return "peer-reviewed";
+  if (path.toLowerCase().includes("pubmedcentral") || url.toLowerCase().includes("pubmedcentral")) {
+    return "peer-reviewed";
+  }
   if (path.includes("/doi/") || /10\.\d{4,}/.test(url)) return "peer-reviewed";
   return "unindexed";
 }

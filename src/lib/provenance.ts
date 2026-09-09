@@ -1,5 +1,5 @@
-import type { BudgetItem, FailureMode, ProtocolQuantity, Provenance, StepConfidence } from "@/types/research";
-import { isInternalCostCentre } from "@/lib/suppliers";
+import type { BudgetItem, FailureMode, ProtocolQuantity, Provenance, StepConfidence } from "../types/research";
+import { isInternalCostCentre } from "./suppliers";
 
 export const UNRESOLVED_SUPPLIER = "supplier not resolved";
 

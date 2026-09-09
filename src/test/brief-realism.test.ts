@@ -61,6 +61,11 @@ describe("source tiering", () => {
     expect(classifySourceTier("https://pmc.ncbi.nlm.nih.gov/articles/PMC123")).toBe("peer-reviewed");
     expect(classifySourceTier("https://www.biorxiv.org/content/10.1101/2024.01.01.123")).toBe("preprint");
     expect(classifySourceTier("https://www.researchgate.net/publication/123")).toBe("repository");
+    expect(
+      classifySourceTier(
+        "https://www.scienceopen.com/document_file/abc/PubMedCentral/abc.pdf",
+      ),
+    ).toBe("peer-reviewed");
   });
 
   it("sorts by tier then relevance, not retrieval order", () => {
