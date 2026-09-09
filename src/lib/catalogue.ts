@@ -42,9 +42,10 @@ const CATALOGUE_NUMBER =
   /(?:cat(?:alogue|alog)?(?:ue)?(?:\s*(?:no\.?|number|#))?|sku|product\s*(?:no\.?|number|#)|item\s*(?:no\.?|#))\s*[:.#]?\s*([A-Z0-9][A-Z0-9./-]{2,})/i;
 
 const SKIP_TARGET =
-  /labor|technician|salary|overhead|access fee|core facility|instrument time|greenhouse|growth chamber|field plot|irrigation|infrastructure|facility|space\b|tools|equipment|chamber|plot setup/i;
+  /labor|technician|salary|overhead|access fee|core facility|instrument time|greenhouse|growth chamber|field plot|irrigation|infrastructure|facility|space\b|tools|equipment|chamber|plot setup|miscellaneous|pipette|software|license|tips\b|tubes\b|plates\b/i;
 
-const REAGENTISH = /reagent|chemical|kit|vector|molecular|consumable|antibiotic|oligo|primer|enzyme|media|medium/i;
+const REAGENTISH =
+  /reagent|chemical|kit|plasmid|vector|molecular|antibiotic|oligo|primer|enzyme|media|medium|nuclease|cas9|dcas9|hygromycin|sgRNA|crispr/i;
 
 function hostname(url: string): string {
   try {
@@ -92,7 +93,11 @@ export function pickCatalogueTargets(budget: BudgetItem[], limit = 3): BudgetIte
 }
 
 export function catalogueSearchQuery(itemName: string): string {
-  return `${itemName} site:sigmaaldrich.com OR site:thermofisher.com OR site:neb.com`;
+  const cleaned = itemName
+    .replace(/\b(binary vector construction|vector construction|construction|generation|synthesis|service)\b/gi, "")
+    .replace(/\s+/g, " ")
+    .trim() || itemName;
+  return `${cleaned} site:sigmaaldrich.com OR site:thermofisher.com OR site:neb.com`;
 }
 
 /**
@@ -100,7 +105,10 @@ export function catalogueSearchQuery(itemName: string): string {
  * Catalogue number is optional: supplier + product URL is enough to mark sourced.
  */
 export function matchCatalogueHit(hits: CatalogueHit[], itemName: string): CatalogueMatch | null {
-  const needle = itemName.toLowerCase().split(/\s+/).filter((token) => token.length > 3);
+  const needle = itemName
+    .toLowerCase()
+    .split(/[\s/_-]+/)
+    .filter((token) => token.length > 3);
   for (const hit of hits) {
     const supplier = supplierFromCatalogueUrl(hit.url);
     if (!supplier) continue;

@@ -7,6 +7,7 @@ import {
   fillImpliedBudgetItems,
   matchCatalogueHit,
   pickCatalogueTarget,
+  catalogueSearchQuery,
   supplierFromCatalogueUrl,
 } from "@/lib/catalogue";
 import { detectGovernance } from "@/lib/governance";
@@ -220,6 +221,19 @@ describe("catalogue resolution", () => {
       line({ item: "Hygromycin B", cost: 30 }),
     ];
     expect(pickCatalogueTarget(budget)?.item).toBe("Hygromycin B");
+  });
+
+  it("skips miscellaneous consumables in favour of a named plasmid", () => {
+    const budget: BudgetItem[] = [
+      line({ item: "Miscellaneous consumables (pipette tips, tubes, plates)", cat: "Consumables", cost: 200 }),
+      line({ item: "dCas9-p300 binary vector construction", cat: "Reagents", cost: 200 }),
+    ];
+    expect(pickCatalogueTarget(budget)?.item).toMatch(/dCas9/i);
+  });
+
+  it("searches the product token, not the construction labour wording", () => {
+    expect(catalogueSearchQuery("dCas9-p300 binary vector construction")).toMatch(/dCas9-p300/i);
+    expect(catalogueSearchQuery("dCas9-p300 binary vector construction")).not.toMatch(/construction/i);
   });
 
   it("adds protocol quantities the budget omitted", () => {
