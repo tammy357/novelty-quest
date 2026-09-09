@@ -196,6 +196,11 @@ describe("catalogue resolution", () => {
           content: "dCas9-p300 RFP expression plasmid",
         },
         {
+          title: "Sigma CRISPR dCAS9-p300V Activator Lenti Plasmid",
+          url: "https://www.sigmaaldrich.com/US/en/product/sigma/dcas9p300vp",
+          content: "dCas9-p300 VP expression plasmid",
+        },
+        {
           title: "Sigma CRISPR dCas9-p300 Activator Expression Plasmid",
           url: "https://www.sigmaaldrich.com/US/en/product/sigma/dcas9p300",
           content: "packaging. vial of 50 μL ; DNA (1μg of plasmid DNA)",
@@ -203,8 +208,7 @@ describe("catalogue resolution", () => {
       ],
       "dCas9-p300 expression vector",
     );
-    expect(match?.url).toContain("/dcas9p300");
-    expect(match?.url).not.toMatch(/rfp/i);
+    expect(match?.url).toMatch(/\/dcas9p300$/);
     expect(match?.catalogueNumber).toBe("DCAS9P300");
   });
 

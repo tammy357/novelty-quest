@@ -161,6 +161,15 @@ function skuCompatible(itemName: string, url: string, catalogue?: string): boole
   for (const tag of ["rfp", "gfp", "lenti", "vp64"]) {
     if (!item.includes(tag) && sku.includes(tag)) return false;
   }
+  const slug = (() => {
+    try {
+      return new URL(url).pathname.split("/").filter(Boolean).pop() ?? "";
+    } catch {
+      return "";
+    }
+  })().toLowerCase();
+  const tagged = slug.match(/^(dcas9p300)([a-z0-9]+)$/);
+  if (tagged && tagged[2] && !item.includes(tagged[2])) return false;
   return true;
 }
 
