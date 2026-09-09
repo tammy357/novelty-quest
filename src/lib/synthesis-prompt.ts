@@ -24,10 +24,13 @@ Allowed sourced URLs: ${JSON.stringify(allowed)}
 
 Honesty (non-negotiable):
 - Never invent a supplier, catalogue number, price, citation, or concentration.
+- Never emit placeholder vendor names (BioSup, ChemLab, Acme, GenericLab). If the vendor is not in the literature, supplier is exactly "supplier not resolved".
 - Every fact has provenance: {kind:"sourced",url} using an allowed URL, or {kind:"estimated",assumption} with a one-line assumption.
 - If a value is not in the literature above, it is estimated. Do not label estimates as sourced.
-- Budget: do not name a vendor unless that vendor appears in the literature. Otherwise supplier is "Unresolved". Never emit SKUs or catalogue numbers. Costs are estimates unless a retrieved snippet states a price.
+- Budget: do not name a vendor unless that vendor appears in the literature. Never emit SKUs. Costs are estimates unless a retrieved snippet states a price.
+- Completeness: after listing reagents, add any items the protocol implies but the list omitted — reference assay kits, sample sourcing, instrument access, essential consumables. Mark those estimated.
 - Protocol durations and reagent concentrations: sourced only if the cited paper states them; otherwise estimated with the assumption (e.g. "common starting concentration for this class of assay").
+- Do not invent a multi-week project calendar. Durations belong on protocol steps only.
 
 novelty.score scores THIS claim (intervention + system + endpoint). Reviews and encyclopedias are not direct prior art. directPriors = how many listed papers already tested this same claim.
 
@@ -50,8 +53,7 @@ failures: 3 to 5 failure modes intrinsic to the hypothesis's hardest claim, not 
     {"mode": "...", "step": "specific measurement step", "mitigation": "..."}
   ],
   "budget": [
-    {"item": "string", "supplier": "Unresolved", "cat": "string", "cost": 100, "provenance": {"kind": "estimated", "assumption": "lab-scale list-price order of magnitude, not a quote"}}
-  ],
-  "timeline": [{"week": 1, "task": "string"}]
+    {"item": "string", "supplier": "supplier not resolved", "cat": "string", "cost": 100, "provenance": {"kind": "estimated", "assumption": "lab-scale list-price order of magnitude, not a quote"}}
+  ]
 }`;
 }

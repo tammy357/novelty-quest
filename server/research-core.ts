@@ -4,9 +4,21 @@ import type {
   ProtocolStep,
   ResearchRequest,
   ResearchResponse,
-  TimelineTask,
 } from "../src/types/research";
-import { blendNoveltyScore, literatureNoveltyScore } from "../src/lib/novelty-score";
+import {
+  applyCatalogueMatch,
+  catalogueSearchQuery,
+  fillImpliedBudgetItems,
+  matchCatalogueHit,
+  pickCatalogueTarget,
+} from "../src/lib/catalogue";
+import { detectGovernance } from "../src/lib/governance";
+import {
+  blendNoveltyScore,
+  literatureNoveltyScore,
+  literatureOverlap,
+  noveltyLabel,
+} from "../src/lib/novelty-score";
 import {
   SCORE_ASSUMPTION,
   coerceProvenance,
@@ -16,6 +28,8 @@ import {
   normalizeQuantity,
   sanitizeBudgetItem,
 } from "../src/lib/provenance";
+import { deriveRoadmap } from "../src/lib/roadmap";
+import { classifySourceTier, sortPapersByTier } from "../src/lib/source-tier";
 import { buildSynthesisPrompt } from "../src/lib/synthesis-prompt";
 
 export type ServerEnv = {
@@ -40,7 +54,7 @@ type EvidenceHit = {
   score?: number;
 };
 
-type PlanShape = Pick<ResearchResponse, "protocol" | "budget" | "timeline" | "rationale" | "failures"> & {
+type PlanShape = Pick<ResearchResponse, "protocol" | "budget" | "rationale" | "failures"> & {
   judgedScore?: number;
   directPriors?: number;
 };
@@ -106,6 +120,7 @@ export async function buildResearchBundle(
 
   const papers = await searchTavily(request.hypothesis, env.tavilyApiKey);
   const allowedUrls = new Set(papers.map((paper) => paper.url));
+  const overlap = literatureOverlap(request.hypothesis, papers);
   const literature = literatureNoveltyScore(request.hypothesis, papers);
   const plan = await synthesizePlan(request.hypothesis, papers, env, allowedUrls);
   const score = blendNoveltyScore({
@@ -114,23 +129,61 @@ export async function buildResearchBundle(
     directPriors: plan.directPriors,
   });
 
-  return {
-    score,
-    rationale: plan.rationale,
-    scoreProvenance: estimated(SCORE_ASSUMPTION),
-    papers: papers.map(({ title, url, score: paperScore }) => ({
+  const quantities = plan.protocol.flatMap((step) => step.quantities.map((quantity) => quantity.label));
+  let budget = fillImpliedBudgetItems(quantities, plan.budget);
+  budget = await resolveHighestCostCatalogue(budget, env.tavilyApiKey, allowedUrls);
+
+  const protocol = plan.protocol;
+  const roadmap = deriveRoadmap(protocol);
+  const governance = detectGovernance(request.hypothesis, protocol);
+  const labelledPapers = sortPapersByTier(
+    papers.map(({ title, url, score: paperScore }) => ({
       title,
       url,
       score: paperScore,
+      tier: classifySourceTier(url),
     })),
-    protocol: plan.protocol,
+  );
+
+  return {
+    score,
+    noveltyLabel: noveltyLabel(overlap, plan.directPriors ?? 0),
+    overlap: Number(overlap.toFixed(2)),
+    rationale: plan.rationale,
+    scoreProvenance: estimated(SCORE_ASSUMPTION),
+    papers: labelledPapers,
+    protocol,
+    governance,
     failures: plan.failures,
-    budget: plan.budget,
-    timeline: plan.timeline,
+    budget,
+    timeline: roadmap.tasks,
+    roadmapSlack: roadmap.slackAssumption,
+    roadmapHandsOn: roadmap.handsOn,
+    roadmapCalendar: roadmap.calendar,
   };
 }
 
-async function searchTavily(hypothesis: string, apiKey: string): Promise<EvidenceHit[]> {
+async function resolveHighestCostCatalogue(
+  budget: BudgetItem[],
+  apiKey: string,
+  allowedUrls: Set<string>,
+): Promise<BudgetItem[]> {
+  const target = pickCatalogueTarget(budget);
+  if (!target) return budget;
+
+  try {
+    const hits = await searchTavily(catalogueSearchQuery(target.item), apiKey, 5);
+    const match = matchCatalogueHit(hits, target.item);
+    if (!match) return budget;
+    allowedUrls.add(match.url);
+    const resolved = applyCatalogueMatch(target, match);
+    return budget.map((item) => (item === target ? resolved : item));
+  } catch {
+    return budget;
+  }
+}
+
+async function searchTavily(query: string, apiKey: string, maxResults = 8): Promise<EvidenceHit[]> {
   const response = await fetch("https://api.tavily.com/search", {
     method: "POST",
     headers: {
@@ -138,9 +191,9 @@ async function searchTavily(hypothesis: string, apiKey: string): Promise<Evidenc
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      query: hypothesis,
+      query,
       search_depth: "advanced",
-      max_results: 8,
+      max_results: maxResults,
     }),
   });
 
@@ -256,22 +309,6 @@ function normalizeBudget(raw: unknown, allowedUrls: Set<string>): BudgetItem[] {
     .filter((item): item is BudgetItem => item !== null);
 }
 
-function normalizeTimeline(raw: unknown): TimelineTask[] {
-  return asArray(raw)
-    .map((item, index) => {
-      if (typeof item === "string") {
-        return { week: index + 1, task: item.trim() };
-      }
-      if (!item || typeof item !== "object") return null;
-      const record = item as Record<string, unknown>;
-      const task = String(record.task ?? record.title ?? "").trim();
-      if (!task) return null;
-      const week = Number(record.week);
-      return { week: Number.isFinite(week) && week > 0 ? week : index + 1, task };
-    })
-    .filter((item): item is TimelineTask => item !== null);
-}
-
 function parsePlan(raw: string, allowedUrls: Set<string>): PlanShape {
   const jsonFragment = extractJsonObject(raw);
   if (!jsonFragment) {
@@ -306,7 +343,6 @@ function parsePlan(raw: string, allowedUrls: Set<string>): PlanShape {
     protocol,
     failures,
     budget: normalizeBudget(parsed.budget, allowedUrls),
-    timeline: normalizeTimeline(parsed.timeline),
   };
 }
 

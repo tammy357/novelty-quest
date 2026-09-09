@@ -1,19 +1,13 @@
-import { AlertTriangle, BookOpen, Network, TrendingUp } from "lucide-react";
+import { AlertTriangle, BookOpen, Network } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { getNoveltyVerdict } from "@/lib/novelty";
 import { ProvenanceKey, ProvenanceMark } from "@/components/dashboard/ProvenanceMark";
-import { estimated } from "@/lib/provenance";
-
-export type EvidencePaper = {
-  title: string;
-  url: string;
-};
+import { sourceTierLabel } from "@/lib/source-tier";
+import type { EvidencePaper, NoveltyLabel, Provenance } from "@/types/research";
 
 const config = {
   red: {
-    label: "Prior Art Found",
-    desc: "Strong overlap detected with existing work.",
     color: "signal-red",
     grad: "var(--gradient-signal-r)",
     dotClass: "bg-signal-red",
@@ -21,8 +15,6 @@ const config = {
     warningClass: "bg-signal-red/10 border-signal-red/30",
   },
   amber: {
-    label: "Similar Work",
-    desc: "Related studies exist; novelty may require tighter differentiation.",
     color: "signal-amber",
     grad: "var(--gradient-signal-a)",
     dotClass: "bg-signal-amber",
@@ -30,8 +22,6 @@ const config = {
     warningClass: "bg-signal-amber/10 border-signal-amber/30",
   },
   green: {
-    label: "High Innovation Potential",
-    desc: "Low overlap detected across indexed literature.",
     color: "signal-green",
     grad: "var(--gradient-signal-g)",
     dotClass: "bg-signal-green",
@@ -41,17 +31,24 @@ const config = {
 };
 
 type NoveltySignalProps = {
-  score: number;
+  label: NoveltyLabel;
+  overlap: number;
   papers: EvidencePaper[];
   hypothesis?: string;
   rationale?: string;
+  scoreProvenance?: Provenance;
 };
 
-export const NoveltySignal = ({ score, papers, hypothesis, rationale }: NoveltySignalProps) => {
-  const clampedScore = Math.max(0, Math.min(100, score));
-  const verdict = getNoveltyVerdict(clampedScore);
+export const NoveltySignal = ({
+  label,
+  overlap,
+  papers,
+  hypothesis,
+  rationale,
+  scoreProvenance,
+}: NoveltySignalProps) => {
+  const verdict = getNoveltyVerdict(label);
   const c = config[verdict.status];
-  const overlap = (1 - clampedScore / 100).toFixed(2);
   const isIdle = !hypothesis;
 
   return (
@@ -62,32 +59,25 @@ export const NoveltySignal = ({ score, papers, hypothesis, rationale }: NoveltyS
             <span className="lab-label">§ 02</span>
             <h3 className="font-display text-xl text-ink">Novelty Signal</h3>
           </div>
-          <button className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground hover:text-primary">
-            Methodology ↗
-          </button>
         </header>
         {!isIdle && <ProvenanceKey className="mb-4" />}
 
         <div className="grid grid-cols-12 gap-6">
-          {/* Big signal */}
           <div className="col-span-12 md:col-span-5">
             <div className="relative aspect-square max-w-[200px]">
-              {/* Concentric rings */}
               <svg viewBox="0 0 200 200" className="absolute inset-0 w-full h-full">
                 <circle cx="100" cy="100" r="92" fill="none" stroke="hsl(var(--border))" strokeWidth="1" strokeDasharray="2 4" />
                 <circle cx="100" cy="100" r="72" fill="none" stroke="hsl(var(--border))" strokeWidth="1" />
                 <circle cx="100" cy="100" r="52" fill="none" stroke="hsl(var(--border))" strokeWidth="1" strokeDasharray="2 4" />
-                {/* progress arc */}
                 <circle
                   cx="100" cy="100" r="82"
                   fill="none"
                   stroke={`hsl(var(--${c.color}))`}
                   strokeWidth="2"
-                  strokeDasharray={`${(clampedScore / 100) * 515} 515`}
+                  strokeDasharray={`${overlap * 515} 515`}
                   strokeLinecap="round"
                   transform="rotate(-90 100 100)"
                 />
-                {/* tick marks */}
                 {Array.from({ length: 24 }).map((_, i) => (
                   <line
                     key={i}
@@ -100,16 +90,14 @@ export const NoveltySignal = ({ score, papers, hypothesis, rationale }: NoveltyS
               </svg>
 
               <div
-                className="absolute inset-[28%] rounded-full flex flex-col items-center justify-center text-paper animate-pulse-signal"
+                className="absolute inset-[22%] rounded-full flex flex-col items-center justify-center text-paper px-3 text-center"
                 style={{ background: c.grad, boxShadow: `0 0 60px hsl(var(--${c.color}) / 0.4)` }}
               >
-                <span className="font-display text-4xl leading-none">{Math.round(clampedScore)}</span>
-                <span className="font-mono text-[9px] uppercase tracking-[0.18em] mt-1 opacity-90">/ 100</span>
+                <span className="font-display text-lg leading-tight">{verdict.label}</span>
               </div>
             </div>
           </div>
 
-          {/* Status panel */}
           <div className="col-span-12 md:col-span-7 flex flex-col">
             <div className="flex items-center gap-3 mb-2">
               <span className={cn("h-3 w-3 rounded-full", isIdle ? "bg-muted-foreground" : c.dotClass)} />
@@ -119,17 +107,17 @@ export const NoveltySignal = ({ score, papers, hypothesis, rationale }: NoveltyS
                   isIdle ? "text-muted-foreground" : c.textClass,
                 )}
               >
-                {isIdle ? "IDLE — Awaiting Inquiry" : `${verdict.status.toUpperCase()} — ${c.label}`}
+                {isIdle ? "IDLE — Awaiting Inquiry" : verdict.label}
               </span>
             </div>
             <p className="font-display text-2xl leading-tight text-ink mb-4">
               {hypothesis ? `“${hypothesis}”` : "Pose a hypothesis to score its novelty."}
             </p>
             <p className="text-sm text-ink-soft mb-5">
-              {isIdle ? "No inquiry has been run yet." : rationale || c.desc}
+              {isIdle ? "No inquiry has been run yet." : rationale || verdict.description}
             </p>
 
-            <div className="grid grid-cols-3 gap-3 mt-auto pt-4 border-t border-dashed border-border">
+            <div className="grid grid-cols-2 gap-3 mt-auto pt-4 border-t border-dashed border-border">
               <Stat
                 icon={BookOpen}
                 label="Priors"
@@ -144,23 +132,17 @@ export const NoveltySignal = ({ score, papers, hypothesis, rationale }: NoveltyS
                 icon={Network}
                 label="Overlap"
                 value={
-                  <ProvenanceMark provenance={estimated()} showAssumption={false}>
-                    {overlap}
+                  <ProvenanceMark provenance={scoreProvenance} showAssumption={false}>
+                    {overlap.toFixed(2)}
                   </ProvenanceMark>
                 }
-                sub="prior art"
-              />
-              <Stat
-                icon={TrendingUp}
-                label="Novelty"
-                value={
-                  <ProvenanceMark provenance={estimated()} showAssumption={false}>
-                    {`${Math.round(clampedScore)}`}
-                  </ProvenanceMark>
-                }
-                sub="/ 100"
+                sub="only number shown"
               />
             </div>
+
+            {!isIdle && scoreProvenance?.assumption && (
+              <p className="mt-3 text-[11px] italic text-ink-soft">{scoreProvenance.assumption}</p>
+            )}
 
             {!isIdle && (
               <div className={cn("mt-4 flex items-start gap-2 px-3 py-2 rounded-sm border", c.warningClass)}>
@@ -170,7 +152,7 @@ export const NoveltySignal = ({ score, papers, hypothesis, rationale }: NoveltyS
             )}
 
             <div className="mt-4">
-              <div className="lab-label mb-2">Evidence</div>
+              <div className="lab-label mb-2">Evidence · sorted by source tier</div>
               {papers.length === 0 ? (
                 <p className="text-xs text-ink-soft">No Tavily evidence returned yet.</p>
               ) : (
@@ -185,6 +167,9 @@ export const NoveltySignal = ({ score, papers, hypothesis, rationale }: NoveltyS
                       >
                         {paper.title}
                       </a>
+                      <span className="ml-2 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                        {sourceTierLabel(paper.tier)}
+                      </span>
                     </li>
                   ))}
                 </ul>

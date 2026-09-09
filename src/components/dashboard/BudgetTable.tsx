@@ -7,7 +7,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { CURRENCIES } from "@/lib/currency";
-import { budgetTotal } from "@/lib/report";
+import { budgetRange } from "@/lib/budget-range";
 import { ProvenanceMark } from "@/components/dashboard/ProvenanceMark";
 import type { UseCurrencyResult } from "@/hooks/use-currency";
 import type { BudgetItem } from "@/types/research";
@@ -31,7 +31,10 @@ export const BudgetTable = ({ items = [], isLoading, money }: BudgetTableProps) 
     );
   }
 
-  const total = budgetTotal(items);
+  const range = budgetRange(items);
+  const totalLabel = range.hasEstimates
+    ? `${money.format(range.low)}–${money.format(range.high)}`
+    : money.format(range.point);
   const rateNote =
     money.currency === "GBP"
       ? "Model estimates in GBP"
@@ -48,8 +51,10 @@ export const BudgetTable = ({ items = [], isLoading, money }: BudgetTableProps) 
             <h3 className="font-display text-xl text-ink">Budget Synthesis</h3>
           </div>
           <div className="text-right shrink-0">
-            <div className="font-display text-lg text-ink tabular-nums">{money.format(total)}</div>
-            <div className="font-mono text-[9px] text-muted-foreground uppercase">Estimated Total</div>
+            <div className="font-display text-lg text-ink tabular-nums">{totalLabel}</div>
+            <div className="font-mono text-[9px] text-muted-foreground uppercase">
+              {range.hasEstimates ? "Estimated range" : "Sourced total"}
+            </div>
           </div>
         </header>
 
@@ -89,6 +94,9 @@ export const BudgetTable = ({ items = [], isLoading, money }: BudgetTableProps) 
                       </ProvenanceMark>
                       {" · "}
                       {item.cat}
+                      {item.catalogueNumber ? ` · cat. ${item.catalogueNumber}` : ""}
+                      {" · "}
+                      {item.provenance.kind === "sourced" ? "SOURCED" : "ESTIMATED"}
                     </div>
                     {item.provenance?.kind === "sourced" && item.provenance.url ? (
                       <a

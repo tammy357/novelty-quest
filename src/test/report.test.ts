@@ -9,8 +9,10 @@ const report = (over: Partial<ResearchReport> = {}): ResearchReport => ({
   reference: "RX-2207",
   generatedAt: new Date("2026-08-31T12:00:00Z"),
   score: 20,
+  noveltyLabel: "similar work exists",
+  overlap: 0.31,
   scoreProvenance: estimated("Blend of retrieval overlap and model judgment."),
-  papers: [{ title: "A prior paper", url: "https://example.org/paper" }],
+  papers: [{ title: "A prior paper", url: "https://example.org/paper", tier: "unindexed" }],
   protocol: [
     {
       title: "Synthesize catalyst",
@@ -39,7 +41,7 @@ const report = (over: Partial<ResearchReport> = {}): ResearchReport => ({
   budget: [
     {
       item: "Cu nitrate",
-      supplier: "Unresolved",
+      supplier: "supplier not resolved",
       cat: "Chemicals",
       cost: 250,
       provenance: estimated("Lab-scale list-price order of magnitude, not a quote."),
@@ -53,6 +55,11 @@ const report = (over: Partial<ResearchReport> = {}): ResearchReport => ({
     },
   ],
   timeline: [{ week: 1, task: "Order reagents" }],
+  roadmapSlack:
+    "Calendar time = 1 week reagent/instrument lead + sequential step durations + 2 working days of dependency slack between each pair of steps.",
+  roadmapHandsOn: "2 weeks",
+  roadmapCalendar: "3.4 weeks",
+  governance: null,
   currency: "USD",
   rateTable: FALLBACK_RATE_TABLE,
   ...over,
@@ -108,8 +115,11 @@ describe("research report", () => {
     expect(md).toContain("† sourced from retrieved literature");
     expect(md).toContain("How this could fail");
     expect(md).toContain("Cu-Zn phase segregation");
-    expect(md).toContain("Unresolved");
+    expect(md).toContain("supplier not resolved");
     expect(md).toContain("estimated");
+    expect(md).toContain("Total (range)");
+    expect(md).not.toContain("Novelty score");
+    expect(md).toContain("Literature overlap");
     expect(md).not.toContain("sigmaaldrich.com");
     expect(md).toContain("**Confidence:** high");
   });

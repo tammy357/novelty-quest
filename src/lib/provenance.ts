@@ -1,13 +1,13 @@
 import type { BudgetItem, FailureMode, ProtocolQuantity, Provenance, StepConfidence } from "@/types/research";
 import { isInternalCostCentre } from "@/lib/suppliers";
 
-export const UNRESOLVED_SUPPLIER = "Unresolved";
+export const UNRESOLVED_SUPPLIER = "supplier not resolved";
 
 export const DEFAULT_ESTIMATE_ASSUMPTION =
   "Model estimate; not taken from a retrieved document.";
 
 export const SCORE_ASSUMPTION =
-  "Blend of retrieval overlap and a model judgment of whether those papers test this claim; not a systematic review.";
+  "Overlap is 0.7× the strongest retrieved hit + 0.3× the mean of the top three (each hit 0.65× engine score + 0.35× token Jaccard). The label is exact match if overlap ≥ 0.40 or ≥2 listed papers already tested the claim; similar work exists if overlap ≥ 0.30 or ≥1 direct test; otherwise not found.";
 
 export const PROVENANCE_KEY =
   "† sourced from retrieved literature · * estimate (assumption follows the value)";
@@ -52,6 +52,9 @@ export function stripCatalogueNumbers(value: string): string {
   return value.replace(CATALOGUE_NO, "").replace(/\s{2,}/g, " ").trim();
 }
 
+const PLACEHOLDER_SUPPLIER =
+  /^(biosup|chemlab|chem lab|acme|generic(?:\s+lab)?|labco|reagents? r us)$/i;
+
 export function sanitizeBudgetItem(
   item: string,
   supplier: string,
@@ -64,11 +67,13 @@ export function sanitizeBudgetItem(
   const cleanItem = stripCatalogueNumbers(item);
   const cleanCat = cat.trim() || "Uncategorised";
   const safeCost = Number.isFinite(cost) ? Math.round(cost) : 0;
+  const named = supplier.trim();
+  const placeholder = !named || PLACEHOLDER_SUPPLIER.test(named);
 
   if (provenance.kind === "sourced") {
     return {
       item: cleanItem,
-      supplier: supplier.trim() || UNRESOLVED_SUPPLIER,
+      supplier: placeholder ? UNRESOLVED_SUPPLIER : named,
       cat: cleanCat,
       cost: safeCost,
       provenance,
@@ -78,7 +83,7 @@ export function sanitizeBudgetItem(
   const internal = isInternalCostCentre(supplier);
   return {
     item: cleanItem,
-    supplier: internal ? supplier.trim() : UNRESOLVED_SUPPLIER,
+    supplier: internal && !placeholder ? named : UNRESOLVED_SUPPLIER,
     cat: cleanCat,
     cost: safeCost,
     provenance: {

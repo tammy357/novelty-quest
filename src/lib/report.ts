@@ -1,27 +1,40 @@
+import { budgetRange, budgetTotal } from "@/lib/budget-range";
 import { convertFromBase, currencyLabel, formatMoney, type RateTable } from "@/lib/currency";
+import { durationToHours, formatWorkingDuration } from "@/lib/duration";
 import { getNoveltyVerdict } from "@/lib/novelty";
 import { estimated } from "@/lib/provenance";
+import { sourceTierLabel } from "@/lib/source-tier";
 import type {
   BudgetItem,
   EvidencePaper,
   FailureMode,
+  GovernanceNotice,
+  NoveltyLabel,
   ProtocolStep,
   Provenance,
   TimelineTask,
 } from "@/types/research";
+
+export { budgetTotal } from "@/lib/budget-range";
 
 export interface ResearchReport {
   hypothesis: string;
   reference: string;
   generatedAt: Date;
   score: number;
+  noveltyLabel: NoveltyLabel;
+  overlap: number;
   rationale?: string;
   scoreProvenance: Provenance;
   papers: EvidencePaper[];
   protocol: ProtocolStep[];
+  governance: GovernanceNotice | null;
   failures: FailureMode[];
   budget: BudgetItem[];
   timeline: TimelineTask[];
+  roadmapSlack?: string;
+  roadmapHandsOn?: string;
+  roadmapCalendar?: string;
   currency: string;
   rateTable: RateTable;
 }
@@ -34,10 +47,6 @@ export function hasReportContent(report: ResearchReport): boolean {
         report.budget.length > 0 ||
         report.timeline.length > 0),
   );
-}
-
-export function budgetTotal(items: BudgetItem[]): number {
-  return items.reduce((sum, item) => sum + (Number.isFinite(item.cost) ? item.cost : 0), 0);
 }
 
 export interface CategoryTotal {
@@ -66,23 +75,7 @@ export function budgetByCategory(items: BudgetItem[]): CategoryTotal[] {
 
 export function protocolDuration(steps: ProtocolStep[]): string {
   const hours = steps.reduce((sum, step) => sum + durationToHours(step.duration), 0);
-  if (hours <= 0) return "duration not estimated";
-  if (hours < 16) return `${Math.round(hours)} h`;
-  const days = hours / 8;
-  if (days < 6) return `${Math.round(days)} days`;
-  const weeks = days / 5;
-  return `${Math.round(weeks * 10) / 10} weeks`;
-}
-
-function durationToHours(duration: string | undefined): number {
-  const match = /(\d+(?:\.\d+)?)\s*(week|wk|day|hour|hr|h|month)/i.exec(duration ?? "");
-  if (!match) return 0;
-  const value = Number(match[1]);
-  const unit = match[2].toLowerCase();
-  if (unit.startsWith("month")) return value * 4 * 5 * 8;
-  if (unit.startsWith("week") || unit === "wk") return value * 5 * 8;
-  if (unit.startsWith("day")) return value * 8;
-  return value;
+  return formatWorkingDuration(hours);
 }
 
 function factMark(provenance: Provenance | undefined): string {
@@ -108,6 +101,12 @@ export function reportMoney(report: ResearchReport, baseAmount: number): string 
   return formatMoney(convertFromBase(baseAmount, report.currency, report.rateTable), report.currency);
 }
 
+export function reportMoneyRange(report: ResearchReport): string {
+  const range = budgetRange(report.budget);
+  if (!range.hasEstimates) return reportMoney(report, range.point);
+  return `${reportMoney(report, range.low)}–${reportMoney(report, range.high)}`;
+}
+
 export function rateProvenance(report: ResearchReport): string {
   if (report.currency === report.rateTable.base) {
     return "Figures are model estimates in GBP.";
@@ -131,8 +130,8 @@ export function reportFilename(report: ResearchReport, extension: string): strin
 }
 
 export function toMarkdown(report: ResearchReport): string {
-  const verdict = getNoveltyVerdict(report.score);
-  const total = budgetTotal(report.budget);
+  const verdict = getNoveltyVerdict(report.noveltyLabel);
+  const range = budgetRange(report.budget);
   const lines: string[] = [];
 
   lines.push(`# Research Brief — ${report.reference}`);
@@ -146,22 +145,24 @@ export function toMarkdown(report: ResearchReport): string {
   lines.push("");
   lines.push("† sourced from retrieved literature · * estimate (assumption follows the value)");
   lines.push("");
+  lines.push(`- **Prior art:** ${verdict.label}`);
   lines.push(
     factLine(
-      "Novelty score",
-      `${Math.round(report.score)} / 100 — ${verdict.label}`,
+      "Literature overlap",
+      report.overlap.toFixed(2),
       report.scoreProvenance ?? estimated(),
     ),
   );
   lines.push(factLine("Prior works indexed", String(report.papers.length), { kind: "sourced" }));
-  lines.push(
-    factLine("Literature overlap", (1 - report.score / 100).toFixed(2), report.scoreProvenance ?? estimated()),
-  );
   lines.push("");
   lines.push(verdict.description);
   if (report.rationale) {
     lines.push("");
     lines.push(report.rationale);
+  }
+  if (report.scoreProvenance?.assumption) {
+    lines.push("");
+    lines.push(`*${report.scoreProvenance.assumption}*`);
   }
   lines.push("");
   lines.push(`**Recommended next step.** ${verdict.recommendation}`);
@@ -171,7 +172,8 @@ export function toMarkdown(report: ResearchReport): string {
     lines.push("## 2. Evidence base");
     lines.push("");
     report.papers.forEach((paper, i) => {
-      lines.push(`${i + 1}. [${paper.title}](${paper.url})`);
+      const tier = paper.tier ? sourceTierLabel(paper.tier) : "unindexed web";
+      lines.push(`${i + 1}. [${paper.title}](${paper.url}) — ${tier}`);
     });
     lines.push("");
   }
@@ -179,6 +181,14 @@ export function toMarkdown(report: ResearchReport): string {
   if (report.protocol.length > 0) {
     lines.push("## 3. Experimental protocol");
     lines.push("");
+    if (report.governance) {
+      lines.push(`### Step 0 — ${report.governance.title}`);
+      lines.push("");
+      lines.push(report.governance.detail);
+      lines.push("");
+      lines.push(`Required: ${report.governance.approvals.join("; ")}.`);
+      lines.push("");
+    }
     lines.push(`Estimated hands-on duration: ${protocolDuration(report.protocol)}.`);
     lines.push("");
     report.protocol.forEach((step, i) => {
@@ -210,17 +220,23 @@ export function toMarkdown(report: ResearchReport): string {
   if (report.budget.length > 0) {
     lines.push("## 4. Budget");
     lines.push("");
-    lines.push(`Total: **${reportMoney(report, total)}** (${currencyLabel(report.currency)})`);
+    if (range.hasEstimates) {
+      lines.push(
+        `Total (range): **${reportMoney(report, range.low)}–${reportMoney(report, range.high)}** (${currencyLabel(report.currency)}) because at least one line is estimated.`,
+      );
+    } else {
+      lines.push(`Total: **${reportMoney(report, range.point)}** (${currencyLabel(report.currency)})`);
+    }
     lines.push("");
-    lines.push(`| Item | Supplier | Category | Cost | Provenance |`);
-    lines.push(`| --- | --- | --- | ---: | --- |`);
+    lines.push(`| Item | Supplier | Catalogue | Category | Cost | Provenance |`);
+    lines.push(`| --- | --- | --- | --- | ---: | --- |`);
     for (const item of report.budget) {
       const provenance =
         item.provenance.kind === "sourced" && item.provenance.url
           ? `sourced ${item.provenance.url}`
           : `estimated — ${item.provenance.assumption ?? "model estimate"}`;
       lines.push(
-        `| ${item.item} | ${item.supplier} | ${item.cat} | ${reportMoney(report, item.cost)}${factMark(item.provenance)} | ${provenance} |`,
+        `| ${item.item} | ${item.supplier} | ${item.catalogueNumber ?? "—"} | ${item.cat} | ${reportMoney(report, item.cost)}${factMark(item.provenance)} | ${provenance} |`,
       );
     }
     lines.push("");
@@ -243,6 +259,14 @@ export function toMarkdown(report: ResearchReport): string {
   if (report.timeline.length > 0) {
     lines.push("## 5. Execution roadmap");
     lines.push("");
+    if (report.roadmapSlack) {
+      lines.push(`Slack assumption: ${report.roadmapSlack}`);
+      lines.push("");
+      lines.push(
+        `Hands-on ${report.roadmapHandsOn ?? protocolDuration(report.protocol)} · calendar ${report.roadmapCalendar ?? ""}.`,
+      );
+      lines.push("");
+    }
     lines.push(`| Week | Task |`);
     lines.push(`| ---: | --- |`);
     for (const task of report.timeline) {
@@ -274,11 +298,12 @@ export function toBudgetCsv(report: ResearchReport): string {
   };
 
   const rows = [
-    ["Item", "Supplier", "Category", `Cost (${report.currency})`, "Provenance", "Assumption or source"].join(","),
+    ["Item", "Supplier", "Catalogue", "Category", `Cost (${report.currency})`, "Provenance", "Assumption or source"].join(","),
     ...report.budget.map((item) => {
       return [
         escape(item.item),
         escape(item.supplier),
+        escape(item.catalogueNumber ?? ""),
         escape(item.cat),
         Math.round(convertFromBase(item.cost, report.currency, report.rateTable)),
         item.provenance.kind,
@@ -292,21 +317,23 @@ export function toBudgetCsv(report: ResearchReport): string {
 }
 
 export function toJson(report: ResearchReport): string {
-  const verdict = getNoveltyVerdict(report.score);
+  const verdict = getNoveltyVerdict(report.noveltyLabel);
+  const range = budgetRange(report.budget);
   return JSON.stringify(
     {
       reference: report.reference,
       hypothesis: report.hypothesis,
       generatedAt: report.generatedAt.toISOString(),
       novelty: {
-        score: report.score,
+        label: report.noveltyLabel,
+        overlap: report.overlap,
         status: verdict.status,
-        label: verdict.label,
         recommendation: verdict.recommendation,
         priorsIndexed: report.papers.length,
         provenance: report.scoreProvenance,
       },
       evidence: report.papers,
+      governance: report.governance,
       protocol: report.protocol,
       failures: report.failures,
       budget: {
@@ -315,13 +342,21 @@ export function toJson(report: ResearchReport): string {
         rate: report.rateTable.rates[report.currency] ?? 1,
         rateDate: report.rateTable.date,
         rateIsLive: report.rateTable.isLive,
-        total: convertFromBase(budgetTotal(report.budget), report.currency, report.rateTable),
+        total: convertFromBase(range.point, report.currency, report.rateTable),
+        totalLow: convertFromBase(range.low, report.currency, report.rateTable),
+        totalHigh: convertFromBase(range.high, report.currency, report.rateTable),
+        hasEstimates: range.hasEstimates,
         items: report.budget.map((item) => ({
           ...item,
           convertedCost: convertFromBase(item.cost, report.currency, report.rateTable),
         })),
       },
       timeline: report.timeline,
+      roadmap: {
+        slackAssumption: report.roadmapSlack,
+        handsOn: report.roadmapHandsOn,
+        calendar: report.roadmapCalendar,
+      },
     },
     null,
     2,

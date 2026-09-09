@@ -3,10 +3,11 @@ import { cn } from "@/lib/utils";
 import { protocolDuration } from "@/lib/report";
 import { estimated } from "@/lib/provenance";
 import { ProvenanceMark } from "@/components/dashboard/ProvenanceMark";
-import type { ProtocolStep } from "@/types/research";
+import type { GovernanceNotice, ProtocolStep } from "@/types/research";
 
 interface ExperimentalProtocolProps {
   steps?: ProtocolStep[];
+  governance?: GovernanceNotice | null;
   isLoading?: boolean;
   onExport?: () => void;
 }
@@ -16,7 +17,12 @@ type Step = ProtocolStep & {
   status: "done" | "active" | "pending";
 };
 
-export const ExperimentalProtocol = ({ steps = [], isLoading, onExport }: ExperimentalProtocolProps) => {
+export const ExperimentalProtocol = ({
+  steps = [],
+  governance = null,
+  isLoading,
+  onExport,
+}: ExperimentalProtocolProps) => {
   const displaySteps: Step[] = steps.map((s, i) => ({
     ...s,
     n: (i + 1).toString().padStart(2, "0"),
@@ -60,6 +66,19 @@ export const ExperimentalProtocol = ({ steps = [], isLoading, onExport }: Experi
             </button>
           </div>
         </header>
+
+        {governance && (
+          <div className="mb-5 rounded-sm border border-ink/30 bg-secondary/30 px-4 py-3">
+            <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+              Step 0 · unnumbered
+            </div>
+            <h4 className="mt-1 font-display text-lg text-ink leading-snug">{governance.title}</h4>
+            <p className="mt-1 text-sm text-ink-soft leading-relaxed">{governance.detail}</p>
+            <p className="mt-2 font-mono text-[10px] uppercase tracking-wider text-ink-soft">
+              {governance.approvals.join(" · ")}
+            </p>
+          </div>
+        )}
 
         {displaySteps.length > 0 ? (
           <ol className="relative">

@@ -1,0 +1,133 @@
+import { estimated, sourced } from "@/lib/provenance";
+import { isInternalCostCentre } from "@/lib/suppliers";
+import type { BudgetItem } from "@/types/research";
+
+export interface CatalogueHit {
+  title: string;
+  url: string;
+  content: string;
+}
+
+export interface CatalogueMatch {
+  supplier: string;
+  catalogueNumber?: string;
+  url: string;
+  priceGbp?: number;
+}
+
+const HOST_SUPPLIER: Array<{ host: string; supplier: string }> = [
+  { host: "sigmaaldrich.com", supplier: "Sigma-Aldrich" },
+  { host: "thermofisher.com", supplier: "Thermo Fisher Scientific" },
+  { host: "fishersci.co.uk", supplier: "Fisher Scientific" },
+  { host: "fishersci.com", supplier: "Fisher Scientific" },
+  { host: "uk.vwr.com", supplier: "VWR" },
+  { host: "vwr.com", supplier: "VWR" },
+  { host: "neb.com", supplier: "New England Biolabs" },
+  { host: "qiagen.com", supplier: "Qiagen" },
+  { host: "promega.com", supplier: "Promega" },
+  { host: "bio-rad.com", supplier: "Bio-Rad" },
+  { host: "abcam.com", supplier: "Abcam" },
+  { host: "tcichemicals.com", supplier: "TCI Chemicals" },
+  { host: "fluorochem.co.uk", supplier: "Fluorochem" },
+  { host: "strem.com", supplier: "Strem" },
+  { host: "agilent.com", supplier: "Agilent" },
+  { host: "corning.com", supplier: "Corning" },
+  { host: "eppendorf.com", supplier: "Eppendorf" },
+];
+
+const CATALOGUE_NUMBER =
+  /(?:cat(?:alogue|alog)?(?:ue)?(?:\s*(?:no\.?|number|#))?|sku|product\s*(?:no\.?|number|#)|item\s*(?:no\.?|#))\s*[:.#]?\s*([A-Z0-9][A-Z0-9./-]{2,})/i;
+
+const SKIP_TARGET = /labor|technician|salary|overhead|access fee|core facility|instrument time/i;
+
+function hostname(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+export function supplierFromCatalogueUrl(url: string): string | null {
+  const host = hostname(url);
+  const match = HOST_SUPPLIER.find((entry) => host === entry.host || host.endsWith(`.${entry.host}`));
+  return match?.supplier ?? null;
+}
+
+export function extractCatalogueNumber(text: string): string | undefined {
+  const match = CATALOGUE_NUMBER.exec(text);
+  if (!match) return undefined;
+  const value = match[1].replace(/[.,;]+$/, "");
+  if (value.length < 3) return undefined;
+  return value;
+}
+
+export function pickCatalogueTarget(budget: BudgetItem[]): BudgetItem | null {
+  const candidates = budget.filter(
+    (item) =>
+      !isInternalCostCentre(item.supplier) &&
+      !SKIP_TARGET.test(item.item) &&
+      !SKIP_TARGET.test(item.cat) &&
+      item.cost > 0,
+  );
+  if (candidates.length === 0) return null;
+  return candidates.reduce((best, item) => (item.cost > best.cost ? item : best));
+}
+
+export function catalogueSearchQuery(itemName: string): string {
+  return `${itemName} catalogue number product Sigma-Aldrich OR Thermo Fisher OR Merck OR NEB`;
+}
+
+/**
+ * Accept a catalogue identity only from a known supplier host.
+ * Catalogue number is optional: supplier + product URL is enough to mark sourced.
+ */
+export function matchCatalogueHit(hits: CatalogueHit[], itemName: string): CatalogueMatch | null {
+  const needle = itemName.toLowerCase().split(/\s+/).filter((token) => token.length > 3);
+  for (const hit of hits) {
+    const supplier = supplierFromCatalogueUrl(hit.url);
+    if (!supplier) continue;
+    const blob = `${hit.title} ${hit.content}`.toLowerCase();
+    const mentionsItem = needle.length === 0 || needle.some((token) => blob.includes(token));
+    if (!mentionsItem) continue;
+    return {
+      supplier,
+      catalogueNumber: extractCatalogueNumber(`${hit.title} ${hit.content}`),
+      url: hit.url,
+    };
+  }
+  return null;
+}
+
+export function applyCatalogueMatch(item: BudgetItem, match: CatalogueMatch): BudgetItem {
+  return {
+    ...item,
+    supplier: match.supplier,
+    catalogueNumber: match.catalogueNumber,
+    provenance: sourced(match.url),
+  };
+}
+
+export function fillImpliedBudgetItems(protocolQuantities: string[], budget: BudgetItem[]): BudgetItem[] {
+  const existing = budget.map((item) => item.item.toLowerCase());
+  const extras: BudgetItem[] = [];
+
+  for (const label of protocolQuantities) {
+    const key = label.trim();
+    if (key.length < 3) continue;
+    const already = existing.some(
+      (item) => item.includes(key.toLowerCase()) || key.toLowerCase().includes(item),
+    );
+    if (already) continue;
+    extras.push({
+      item: key,
+      supplier: "supplier not resolved",
+      cat: "Reagents",
+      cost: 150,
+      provenance: estimated("Implied by a protocol quantity; not listed in the draft budget."),
+    });
+    existing.push(key.toLowerCase());
+  }
+
+  return extras.length ? [...budget, ...extras] : budget;
+}

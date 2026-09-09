@@ -59,6 +59,18 @@ describe("sanitizeBudgetItem", () => {
     expect(item.provenance.kind).toBe("estimated");
   });
 
+  it("strips placeholder vendor names", () => {
+    const item = sanitizeBudgetItem(
+      "PCR mix",
+      "BioSup",
+      "Reagents",
+      80,
+      { kind: "estimated" },
+      allowed,
+    );
+    expect(item.supplier).toBe("supplier not resolved");
+  });
+
   it("allows a sourced vendor only with a retrieved URL", () => {
     const item = sanitizeBudgetItem(
       "CRP antibody",

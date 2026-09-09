@@ -13,7 +13,15 @@ import { fetchResearchBundle } from "@/lib/api/research";
 import { useCurrency } from "@/hooks/use-currency";
 import { SCORE_ASSUMPTION, estimated } from "@/lib/provenance";
 import { hasReportContent, type ResearchReport } from "@/lib/report";
-import type { BudgetItem, FailureMode, ProtocolStep, TimelineTask } from "@/types/research";
+import type {
+  BudgetItem,
+  EvidencePaper,
+  FailureMode,
+  GovernanceNotice,
+  NoveltyLabel,
+  ProtocolStep,
+  TimelineTask,
+} from "@/types/research";
 
 const REFERENCE = "RX-2207";
 
@@ -26,14 +34,22 @@ const Index = () => {
 
   const [noveltyData, setNoveltyData] = useState<{
     score: number;
-    papers: { title: string; url: string }[];
+    noveltyLabel: NoveltyLabel;
+    overlap: number;
+    papers: EvidencePaper[];
     rationale?: string;
-  }>({ score: 0, papers: [] });
+  }>({ score: 0, noveltyLabel: "not found", overlap: 0, papers: [] });
 
   const [protocolSteps, setProtocolSteps] = useState<ProtocolStep[]>([]);
   const [budgetItems, setBudgetItems] = useState<BudgetItem[]>([]);
   const [timelineTasks, setTimelineTasks] = useState<TimelineTask[]>([]);
   const [failures, setFailures] = useState<FailureMode[]>([]);
+  const [governance, setGovernance] = useState<GovernanceNotice | null>(null);
+  const [roadmapMeta, setRoadmapMeta] = useState({
+    slack: "",
+    handsOn: "",
+    calendar: "",
+  });
 
   const report: ResearchReport = useMemo(
     () => ({
@@ -41,12 +57,18 @@ const Index = () => {
       reference: REFERENCE,
       generatedAt,
       score: noveltyData.score,
+      noveltyLabel: noveltyData.noveltyLabel,
+      overlap: noveltyData.overlap,
       rationale: noveltyData.rationale,
       papers: noveltyData.papers,
       protocol: protocolSteps,
+      governance,
       failures,
       budget: budgetItems,
       timeline: timelineTasks,
+      roadmapSlack: roadmapMeta.slack || undefined,
+      roadmapHandsOn: roadmapMeta.handsOn || undefined,
+      roadmapCalendar: roadmapMeta.calendar || undefined,
       scoreProvenance: estimated(SCORE_ASSUMPTION),
       currency: money.currency,
       rateTable: money.table,
@@ -59,6 +81,8 @@ const Index = () => {
       budgetItems,
       timelineTasks,
       failures,
+      governance,
+      roadmapMeta,
       money.currency,
       money.table,
     ],
@@ -81,6 +105,8 @@ const Index = () => {
     setBudgetItems([]);
     setTimelineTasks([]);
     setFailures([]);
+    setGovernance(null);
+    setRoadmapMeta({ slack: "", handsOn: "", calendar: "" });
 
     try {
       const bundle = await fetchResearchBundle({ hypothesis });
@@ -89,6 +115,8 @@ const Index = () => {
       setGeneratedAt(new Date());
       setNoveltyData({
         score: bundle.score,
+        noveltyLabel: bundle.noveltyLabel,
+        overlap: bundle.overlap,
         papers: bundle.papers,
         rationale: bundle.rationale,
       });
@@ -96,6 +124,12 @@ const Index = () => {
       setBudgetItems(bundle.budget);
       setTimelineTasks(bundle.timeline);
       setFailures(bundle.failures ?? []);
+      setGovernance(bundle.governance ?? null);
+      setRoadmapMeta({
+        slack: bundle.roadmapSlack,
+        handsOn: bundle.roadmapHandsOn,
+        calendar: bundle.roadmapCalendar,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error running the inquiry.");
     } finally {
@@ -134,10 +168,12 @@ const Index = () => {
               )}
 
               <NoveltySignal
-                score={noveltyData.score}
+                label={noveltyData.noveltyLabel}
+                overlap={noveltyData.overlap}
                 papers={noveltyData.papers}
                 hypothesis={activeHypothesis}
                 rationale={noveltyData.rationale}
+                scoreProvenance={report.scoreProvenance}
               />
 
               <div className="grid grid-cols-1 xl:grid-cols-5 gap-8">
@@ -145,6 +181,7 @@ const Index = () => {
                   <ExperimentalProtocol
                     key={`protocol-${protocolSteps.length}-${isSearching}`}
                     steps={protocolSteps}
+                    governance={governance}
                     isLoading={isSearching}
                     onExport={handlePrint}
                   />
@@ -165,6 +202,9 @@ const Index = () => {
                 key={`gantt-${timelineTasks.length}-${isSearching}`}
                 data={timelineTasks}
                 isLoading={isSearching}
+                slackAssumption={roadmapMeta.slack || undefined}
+                handsOn={roadmapMeta.handsOn || undefined}
+                calendar={roadmapMeta.calendar || undefined}
               />
 
               <footer className="pt-6 pb-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-muted-foreground border-t border-border">
