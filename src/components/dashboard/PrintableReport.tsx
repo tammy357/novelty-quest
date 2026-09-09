@@ -11,7 +11,7 @@ import {
 } from "@/lib/report";
 import { budgetRange } from "@/lib/budget-range";
 import { currencyLabel, formatListedMoney } from "@/lib/currency";
-import { estimated, budgetFields } from "@/lib/provenance";
+import { estimated, budgetFields, BUDGET_FIELD_DEFAULT, PROTOCOL_DURATION_DEFAULT } from "@/lib/provenance";
 import { sourceTierLabel } from "@/lib/source-tier";
 
 const STATUS_INK: Record<string, string> = {
@@ -141,10 +141,15 @@ export const PrintableReport = ({ report }: { report: ResearchReport }) => {
           <div className="font-mono text-[8pt] uppercase tracking-[0.16em] text-black/55">
             Recommended next step
           </div>
-          <p className="mt-[1.5mm] text-[10.5pt] leading-[1.5]">{verdict.recommendation}</p>
-          {report.scoreProvenance?.assumption && (
-            <p className="prov-assump mt-[1.5mm]">{report.scoreProvenance.assumption}</p>
+            <p className="mt-[1.5mm] text-[10.5pt] leading-[1.5]">{verdict.recommendation}</p>
+          {report.noveltyRule && (
+            <p className="mt-[1.5mm] font-mono text-[8pt] uppercase tracking-[0.12em] text-black/55">
+              Rule fired · {report.noveltyRule}
+            </p>
           )}
+          {report.scoreProvenance?.assumption && (
+              <p className="prov-assump mt-[1.5mm]">{report.scoreProvenance.assumption}</p>
+            )}
         </div>
       </Section>
 
@@ -162,6 +167,13 @@ export const PrintableReport = ({ report }: { report: ResearchReport }) => {
                   </a>
                   <span className="mt-[0.5mm] block font-mono text-[7.5pt] uppercase tracking-[0.12em] text-black/55">
                     {sourceTierLabel(paper.tier)}
+                    {paper.priorVerdict === "exact"
+                      ? " · same intervention, system, endpoint — yes"
+                      : paper.priorVerdict === "partial"
+                        ? ` · intervention ${paper.sameIntervention ? "yes" : "no"} · system ${paper.sameSystem ? "yes" : "no"} · endpoint ${paper.sameEndpoint ? "yes" : "no"}`
+                        : paper.priorVerdict === "no"
+                          ? " · same intervention, system, endpoint — no"
+                          : ""}
                   </span>
                   <span className="mt-[0.3mm] block break-all font-mono text-[7.5pt] text-black/50">
                     {paper.url}
@@ -187,6 +199,7 @@ export const PrintableReport = ({ report }: { report: ResearchReport }) => {
               </p>
             </div>
           )}
+          <p className="mt-[3mm] font-mono text-[8pt] text-black/55">{PROTOCOL_DURATION_DEFAULT}</p>
           <ol className="mt-[3mm]">
             {report.protocol.map((step, i) => (
               <li
@@ -223,7 +236,7 @@ export const PrintableReport = ({ report }: { report: ResearchReport }) => {
 
                 <div className="mt-[2mm] font-mono text-[8pt] uppercase tracking-[0.12em] text-black/55">
                   Technique · {step.technique} · confidence {step.confidence}
-                  {step.confidenceReason ? ` — ${step.confidenceReason}` : ""}
+                  {step.confidence === "low" && step.confidenceReason ? ` — ${step.confidenceReason}` : ""}
                 </div>
 
                 <div className="mt-[2.5mm] flex items-center gap-[2mm] font-mono text-[8pt] uppercase tracking-[0.12em] text-black/40">
@@ -263,6 +276,7 @@ export const PrintableReport = ({ report }: { report: ResearchReport }) => {
 
       {report.budget.length > 0 && (
         <Section index={nextIndex()} title="Budget">
+          <p className="mt-[3mm] font-mono text-[8pt] text-black/55">{BUDGET_FIELD_DEFAULT}</p>
           <table className="mt-[3mm] w-full border-collapse text-[10pt]">
             <thead>
               <tr className="border-b border-black/40 text-left font-mono text-[8pt] uppercase tracking-[0.12em] text-black/55">

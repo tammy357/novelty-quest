@@ -35,6 +35,7 @@ const Index = () => {
   const [noveltyData, setNoveltyData] = useState<{
     score: number;
     noveltyLabel: NoveltyLabel;
+    noveltyRule?: string;
     overlap: number;
     papers: EvidencePaper[];
     rationale?: string;
@@ -58,6 +59,7 @@ const Index = () => {
       generatedAt,
       score: noveltyData.score,
       noveltyLabel: noveltyData.noveltyLabel,
+      noveltyRule: noveltyData.noveltyRule,
       overlap: noveltyData.overlap,
       rationale: noveltyData.rationale,
       papers: noveltyData.papers,
@@ -116,6 +118,7 @@ const Index = () => {
       setNoveltyData({
         score: bundle.score,
         noveltyLabel: bundle.noveltyLabel,
+        noveltyRule: bundle.noveltyRule,
         overlap: bundle.overlap,
         papers: bundle.papers,
         rationale: bundle.rationale,
@@ -169,6 +172,7 @@ const Index = () => {
 
               <NoveltySignal
                 label={noveltyData.noveltyLabel}
+                noveltyRule={noveltyData.noveltyRule}
                 overlap={noveltyData.overlap}
                 papers={noveltyData.papers}
                 hypothesis={activeHypothesis}

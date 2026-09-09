@@ -11,7 +11,7 @@ import {
   supplierFromCatalogueUrl,
 } from "@/lib/catalogue";
 import { detectGovernance } from "@/lib/governance";
-import { literatureOverlap, noveltyLabel } from "@/lib/novelty-score";
+import { literatureOverlap, noveltyDecision, noveltyLabel } from "@/lib/novelty-score";
 import { listedPriceIsSourced, parseProductPage } from "@/lib/product-extract";
 import {
   deriveRoadmap,
@@ -22,6 +22,7 @@ import {
   roadmapLeadFromBudget,
 } from "@/lib/roadmap";
 import { classifySourceTier, sortPapersByTier } from "@/lib/source-tier";
+import { applyBiologicalTimescale, protocolWeeks } from "@/lib/generation-time";
 import { durationToHours } from "@/lib/duration";
 import type { BudgetItem, ProtocolStep } from "@/types/research";
 
@@ -45,6 +46,33 @@ const line = (over: Partial<BudgetItem> = {}): BudgetItem => ({
   provenance: estimated(),
   fields: estimatedFields(),
   ...over,
+});
+
+describe("biological timescale", () => {
+  it("lengthens a rice yield step that compresses generation time and marks it LOW", () => {
+    const revised = applyBiologicalTimescale(
+      "dCas9-p300 at OsNAC2 increases drought tolerance in Oryza sativa without reducing grain yield",
+      [
+        step({ title: "Clone construct", duration: "2 days", confidence: "high" }),
+        step({
+          title: "Rice transformation and regeneration",
+          duration: "4 weeks",
+          confidence: "high",
+          detail: "Agrobacterium-mediated transformation of rice.",
+        }),
+        step({
+          title: "Grain yield assessment",
+          duration: "1 week",
+          confidence: "medium",
+          detail: "Score grain yield of T1 plants.",
+        }),
+      ],
+    );
+    expect(protocolWeeks(revised)).toBeGreaterThanOrEqual(16);
+    expect(revised.some((s) => s.confidence === "low")).toBe(true);
+    const yieldStep = revised.find((s) => /yield/i.test(s.title));
+    expect(yieldStep?.duration).not.toBe("1 week");
+  });
 });
 
 describe("novelty label", () => {
@@ -71,8 +99,13 @@ describe("novelty label", () => {
     expect(studied).toBeGreaterThan(absurd + 0.15);
   });
 
-  it("promotes a mid overlap with one direct prior to similar work", () => {
-    expect(noveltyLabel(0.1, 1)).toBe("similar work exists");
+  it("gates exact match behind a verified same-intervention paper", () => {
+    const gated = noveltyDecision({ overlap: 0.51, exactPapers: 0 });
+    expect(gated.label).toBe("similar work exists");
+    expect(gated.rule).toMatch(/gated/i);
+    const verified = noveltyDecision({ overlap: 0.12, exactPapers: 1 });
+    expect(verified.label).toBe("exact match");
+    expect(verified.rule).toMatch(/verified/);
   });
 });
 
@@ -174,6 +207,25 @@ describe("governance detection", () => {
       step({ title: "Phenotype mice", detail: "Challenge mice with a drought-mimic diet." }),
     ]);
     expect(notice?.approvals.join(" ")).toMatch(/animal/i);
+  });
+
+  it("flags transgenic plant generation and field release", () => {
+    const notice = detectGovernance(
+      "CRISPR-dCas9-p300 activation of OsNAC2 increases drought tolerance in rice",
+      [
+        step({
+          title: "Generate transgenic rice",
+          detail: "Agrobacterium-mediated transformation of rice calli and regeneration of T0 lines.",
+        }),
+        step({
+          title: "Field drought trial",
+          detail: "Score grain yield in a field trial under drought.",
+        }),
+      ],
+    );
+    expect(notice).not.toBeNull();
+    expect(notice?.approvals.join(" ")).toMatch(/GMO|transgenic/i);
+    expect(notice?.approvals.join(" ")).toMatch(/field-release/i);
   });
 });
 

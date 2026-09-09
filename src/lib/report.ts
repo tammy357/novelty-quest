@@ -23,6 +23,7 @@ export interface ResearchReport {
   generatedAt: Date;
   score: number;
   noveltyLabel: NoveltyLabel;
+  noveltyRule?: string;
   overlap: number;
   rationale?: string;
   scoreProvenance: Provenance;
@@ -146,6 +147,9 @@ export function toMarkdown(report: ResearchReport): string {
   lines.push("† sourced from retrieved literature · * estimate (assumption follows the value)");
   lines.push("");
   lines.push(`- **Prior art:** ${verdict.label}`);
+  if (report.noveltyRule) {
+    lines.push(`- **Rule fired:** ${report.noveltyRule}`);
+  }
   lines.push(
     factLine(
       "Literature overlap",
@@ -173,7 +177,15 @@ export function toMarkdown(report: ResearchReport): string {
     lines.push("");
     report.papers.forEach((paper, i) => {
       const tier = paper.tier ? sourceTierLabel(paper.tier) : "unindexed web";
-      lines.push(`${i + 1}. [${paper.title}](${paper.url}) — ${tier}`);
+      const prior =
+        paper.priorVerdict === "exact"
+          ? "exact prior (same intervention, system, and endpoint)"
+          : paper.priorVerdict === "partial"
+            ? `partial — intervention ${paper.sameIntervention ? "yes" : "no"}, system ${paper.sameSystem ? "yes" : "no"}, endpoint ${paper.sameEndpoint ? "yes" : "no"}`
+            : paper.priorVerdict === "no"
+              ? "not the same intervention, system, and endpoint"
+              : "";
+      lines.push(`${i + 1}. [${paper.title}](${paper.url}) — ${tier}${prior ? ` — ${prior}` : ""}`);
     });
     lines.push("");
   }
@@ -190,6 +202,8 @@ export function toMarkdown(report: ResearchReport): string {
       lines.push("");
     }
     lines.push(`Estimated hands-on duration: ${protocolDuration(report.protocol)}.`);
+    lines.push("");
+    lines.push("All durations in this section are model estimates unless marked.");
     lines.push("");
     report.protocol.forEach((step, i) => {
       lines.push(`### Step ${String(i + 1).padStart(2, "0")} — ${step.title}`);
@@ -219,6 +233,10 @@ export function toMarkdown(report: ResearchReport): string {
 
   if (report.budget.length > 0) {
     lines.push("## 4. Budget");
+    lines.push("");
+    lines.push(
+      "Supplier, catalogue number, price, and lead time are estimates unless marked SOURCED.",
+    );
     lines.push("");
     if (range.hasEstimates) {
       lines.push(

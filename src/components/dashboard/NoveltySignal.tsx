@@ -32,6 +32,7 @@ const config = {
 
 type NoveltySignalProps = {
   label: NoveltyLabel;
+  noveltyRule?: string;
   overlap: number;
   papers: EvidencePaper[];
   hypothesis?: string;
@@ -41,6 +42,7 @@ type NoveltySignalProps = {
 
 export const NoveltySignal = ({
   label,
+  noveltyRule,
   overlap,
   papers,
   hypothesis,
@@ -140,6 +142,12 @@ export const NoveltySignal = ({
               />
             </div>
 
+            {!isIdle && noveltyRule && (
+              <p className="mt-3 font-mono text-[11px] uppercase tracking-wider text-ink-soft">
+                Rule fired · {noveltyRule}
+              </p>
+            )}
+
             {!isIdle && scoreProvenance?.assumption && (
               <p className="mt-3 text-[11px] italic text-ink-soft">{scoreProvenance.assumption}</p>
             )}
@@ -170,6 +178,15 @@ export const NoveltySignal = ({
                       <span className="ml-2 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
                         {sourceTierLabel(paper.tier)}
                       </span>
+                      {paper.priorVerdict && (
+                        <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground">
+                          {paper.priorVerdict === "exact"
+                            ? "same intervention, system, and endpoint — yes"
+                            : paper.priorVerdict === "partial"
+                              ? `intervention ${paper.sameIntervention ? "yes" : "no"} · system ${paper.sameSystem ? "yes" : "no"} · endpoint ${paper.sameEndpoint ? "yes" : "no"}`
+                              : "same intervention, system, and endpoint — no"}
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>

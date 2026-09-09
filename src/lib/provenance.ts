@@ -14,10 +14,16 @@ export const DEFAULT_ESTIMATE_ASSUMPTION =
   "Model estimate; not taken from a retrieved document.";
 
 export const SCORE_ASSUMPTION =
-  "Overlap is 0.7× the strongest retrieved hit + 0.3× the mean of the top three (each hit 0.65× engine score + 0.35× token Jaccard). The label is exact match if overlap ≥ 0.40 or ≥2 listed papers already tested the claim; similar work exists if overlap ≥ 0.30 or ≥1 direct test; otherwise not found.";
+  "Overlap is 0.7× the strongest retrieved hit + 0.3× the mean of the top three (each hit 0.65× engine score + 0.35× token Jaccard), using peer-reviewed and preprint sources only. Unindexed web and repository uploads are excluded from the prior-art score. Exact match requires ≥1 paper verified as testing the same intervention, system, and endpoint; overlap ≥ 0.40 alone does not suffice.";
 
 export const PROVENANCE_KEY =
   "† sourced from retrieved literature · * estimate (assumption follows the value)";
+
+export const PROTOCOL_DURATION_DEFAULT =
+  "All durations in this section are model estimates unless marked.";
+
+export const BUDGET_FIELD_DEFAULT =
+  "Supplier, catalogue number, price, and lead time are estimates unless marked SOURCED.";
 
 const CATALOGUE_NO = /\b(?:cat(?:alogue)?\.?\s*no\.?|sku|cas(?:\s*no\.?)?)\s*[:#]?\s*[A-Za-z0-9-]+/gi;
 

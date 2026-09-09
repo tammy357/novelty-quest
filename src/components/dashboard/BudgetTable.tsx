@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/select";
 import { CURRENCIES, formatListedMoney } from "@/lib/currency";
 import { budgetRange } from "@/lib/budget-range";
-import { budgetFields } from "@/lib/provenance";
+import { BUDGET_FIELD_DEFAULT, budgetFields } from "@/lib/provenance";
 import { FieldFlag, ProvenanceMark } from "@/components/dashboard/ProvenanceMark";
 import type { UseCurrencyResult } from "@/hooks/use-currency";
 import type { BudgetItem, Provenance } from "@/types/research";
@@ -109,6 +109,10 @@ export const BudgetTable = ({ items = [], isLoading, money }: BudgetTableProps) 
             {money.isLoading ? "Fetching live rates…" : rateNote}
           </span>
         </div>
+
+        {items.length > 0 && (
+          <p className="mb-3 font-mono text-[10px] text-muted-foreground">{BUDGET_FIELD_DEFAULT}</p>
+        )}
 
         <div className="space-y-3">
           {items.length > 0 ? (
