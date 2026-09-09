@@ -1,15 +1,42 @@
+export type ProvenanceKind = "sourced" | "estimated";
+
+export interface Provenance {
+  kind: ProvenanceKind;
+  /** Set only when kind is sourced and the URL is one of the retrieved documents. */
+  url?: string;
+  /** Set when kind is estimated — one line the reader can act on. */
+  assumption?: string;
+}
+
+export type StepConfidence = "high" | "medium" | "low";
+
+export type SourceTier = "peer-reviewed" | "preprint" | "repository" | "unindexed";
+
+export type NoveltyLabel = "not found" | "similar work exists" | "exact match";
+
 export interface EvidencePaper {
   title: string;
   url: string;
   /** Search-engine relevance in [0, 1], when known. */
   score?: number;
+  tier: SourceTier;
+}
+
+export interface ProtocolQuantity {
+  label: string;
+  value: string;
+  provenance: Provenance;
 }
 
 export interface ProtocolStep {
   title: string;
   detail: string;
   duration: string;
+  durationProvenance: Provenance;
   technique: string;
+  confidence: StepConfidence;
+  confidenceReason: string;
+  quantities: ProtocolQuantity[];
 }
 
 export interface BudgetItem {
@@ -17,6 +44,8 @@ export interface BudgetItem {
   supplier: string;
   cat: string;
   cost: number;
+  provenance: Provenance;
+  catalogueNumber?: string;
 }
 
 export interface TimelineTask {
@@ -24,15 +53,47 @@ export interface TimelineTask {
   task: string;
 }
 
+export interface ResearchRoadmap {
+  slackAssumption: string;
+  handsOn: string;
+  calendar: string;
+  tasks: TimelineTask[];
+}
+
+export interface FailureMode {
+  mode: string;
+  /** Protocol step title this failure threatens. */
+  step: string;
+  /** Concrete mitigation, or the exact phrase "no mitigation identified". */
+  mitigation: string;
+}
+
+export interface GovernanceNotice {
+  title: string;
+  detail: string;
+  approvals: string[];
+  triggers: string[];
+}
+
 export interface ResearchRequest {
   hypothesis: string;
 }
 
 export interface ResearchResponse {
+  /** Internal blend used in tests; the brief shows noveltyLabel + overlap instead. */
   score: number;
+  noveltyLabel: NoveltyLabel;
+  /** Claim-to-literature closeness in [0, 1]. This is the only novelty number shown. */
+  overlap: number;
   rationale?: string;
+  scoreProvenance: Provenance;
   papers: EvidencePaper[];
   protocol: ProtocolStep[];
+  governance: GovernanceNotice | null;
+  failures: FailureMode[];
   budget: BudgetItem[];
   timeline: TimelineTask[];
+  roadmapSlack: string;
+  roadmapHandsOn: string;
+  roadmapCalendar: string;
 }

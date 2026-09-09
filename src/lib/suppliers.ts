@@ -167,6 +167,21 @@ function normalise(value: string): string {
     .trim();
 }
 
+function isInternalCostCentreName(value: string): boolean {
+  const normalisedSupplier = normalise(value ?? "");
+  if (!normalisedSupplier) return false;
+  return NON_COMMERCIAL.some((token) => {
+    if (token.length <= 3 || token.includes("/")) {
+      return normalisedSupplier === token || normalisedSupplier.split(" ").includes(token);
+    }
+    return normalisedSupplier === token || normalisedSupplier.includes(token);
+  });
+}
+
+export function isInternalCostCentre(supplier: string): boolean {
+  return isInternalCostCentreName(supplier);
+}
+
 /**
  * Resolves a budget line to somewhere the reader can actually buy the item.
  * Known vendors resolve to their own catalogue search; anything else falls back
@@ -177,7 +192,7 @@ export function resolveSupplierLink(item: string, supplier: string): SupplierLin
   const normalisedSupplier = normalise(supplier ?? "");
   if (!normalisedSupplier) return null;
 
-  if (NON_COMMERCIAL.some((token) => normalisedSupplier === token || normalisedSupplier.includes(token))) {
+  if (isInternalCostCentreName(supplier)) {
     return null;
   }
 

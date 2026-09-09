@@ -1,16 +1,21 @@
-import { Calendar } from "lucide-react";
 
-interface TimelineTask {
-  week: number;
-  task: string;
-}
+import type { TimelineTask } from "@/types/research";
 
 interface GanttChartProps {
   data?: TimelineTask[];
-  isLoading?: boolean; // This clears the TS error
+  isLoading?: boolean;
+  slackAssumption?: string;
+  handsOn?: string;
+  calendar?: string;
 }
 
-export const GanttChart = ({ data = [], isLoading }: GanttChartProps) => {
+export const GanttChart = ({
+  data = [],
+  isLoading,
+  slackAssumption,
+  handsOn,
+  calendar,
+}: GanttChartProps) => {
   if (isLoading) {
     return (
       <section className="paper-card flex items-center justify-center py-16 border border-dashed border-border">
@@ -21,20 +26,32 @@ export const GanttChart = ({ data = [], isLoading }: GanttChartProps) => {
     );
   }
 
+  const maxWeek = Math.max(8, ...data.map((item) => item.week), 1);
+  const weeks = Array.from({ length: maxWeek }, (_, i) => i + 1);
+
   return (
     <section className="paper-card">
       <div className="px-6 py-6">
-        <header className="flex items-center gap-2 mb-8">
+        <header className="flex items-center gap-2 mb-3">
           <span className="lab-label">§ 05</span>
           <h3 className="font-display text-xl text-ink">Execution Roadmap</h3>
         </header>
+        {slackAssumption && (
+          <p className="mb-6 text-sm text-ink-soft leading-relaxed">
+            {slackAssumption}
+            {handsOn || calendar
+              ? ` Hands-on ${handsOn ?? "—"}${calendar ? ` · calendar ${calendar}` : ""}.`
+              : ""}
+          </p>
+        )}
 
         <div className="relative pt-8 pb-4">
-          {/* Week Markers */}
           <div className="absolute top-0 left-0 right-0 flex justify-between px-2">
-             {[1,2,3,4,5,6,7,8].map(w => (
-               <span key={w} className="font-mono text-[9px] text-muted-foreground uppercase">Wk {w}</span>
-             ))}
+            {weeks.map((w) => (
+              <span key={w} className="font-mono text-[9px] text-muted-foreground uppercase">
+                Wk {w}
+              </span>
+            ))}
           </div>
 
           <div className="space-y-4">
