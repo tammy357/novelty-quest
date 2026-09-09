@@ -10,7 +10,7 @@ export const ProvenanceKey = ({ className }: { className?: string }) => (
 export const ProvenanceMark = ({
   provenance,
   children,
-  showAssumption = true,
+  showAssumption = false,
 }: {
   provenance?: Provenance;
   children: ReactNode;
@@ -51,6 +51,18 @@ export const ProvenanceMark = ({
         *
       </sup>
       {showAssumption && assumption && <span className="prov-assump"> {assumption}</span>}
+    </span>
+  );
+};
+
+export const FieldFlag = ({ provenance }: { provenance?: Provenance }) => {
+  const kind = provenance?.kind ?? "estimated";
+  return (
+    <span
+      className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground"
+      title={kind === "sourced" ? provenance?.url : provenance?.assumption}
+    >
+      {kind === "sourced" ? "SOURCED" : "ESTIMATED"}
     </span>
   );
 };

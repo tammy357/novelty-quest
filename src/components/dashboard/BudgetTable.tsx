@@ -6,16 +6,47 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { CURRENCIES } from "@/lib/currency";
+import { CURRENCIES, formatListedMoney } from "@/lib/currency";
 import { budgetRange } from "@/lib/budget-range";
-import { ProvenanceMark } from "@/components/dashboard/ProvenanceMark";
+import { budgetFields } from "@/lib/provenance";
+import { FieldFlag, ProvenanceMark } from "@/components/dashboard/ProvenanceMark";
 import type { UseCurrencyResult } from "@/hooks/use-currency";
-import type { BudgetItem } from "@/types/research";
+import type { BudgetItem, Provenance } from "@/types/research";
 
 interface BudgetTableProps {
   items?: BudgetItem[];
   isLoading?: boolean;
   money: UseCurrencyResult;
+}
+
+function priceLabel(item: BudgetItem, money: UseCurrencyResult): string {
+  if (
+    item.fields?.price.kind === "sourced" &&
+    typeof item.listedPrice === "number" &&
+    item.listedCurrency
+  ) {
+    const listed = formatListedMoney(item.listedPrice, item.listedCurrency);
+    return item.packSize ? `${listed} / ${item.packSize}` : listed;
+  }
+  return money.format(item.cost);
+}
+
+function FieldLine({
+  label,
+  value,
+  provenance,
+}: {
+  label: string;
+  value: string;
+  provenance: Provenance;
+}) {
+  return (
+    <div className="flex items-baseline gap-1.5 font-mono text-[9px] uppercase tracking-tight text-muted-foreground">
+      <span>{label}</span>
+      <ProvenanceMark provenance={provenance}>{value}</ProvenanceMark>
+      <FieldFlag provenance={provenance} />
+    </div>
+  );
 }
 
 export const BudgetTable = ({ items = [], isLoading, money }: BudgetTableProps) => {
@@ -81,46 +112,63 @@ export const BudgetTable = ({ items = [], isLoading, money }: BudgetTableProps) 
 
         <div className="space-y-3">
           {items.length > 0 ? (
-            items.map((item, idx) => (
+            items.map((item, idx) => {
+              const fields = budgetFields(item);
+              const href =
+                (fields.supplier.kind === "sourced" && fields.supplier.url) ||
+                (fields.catalogueNumber.kind === "sourced" && fields.catalogueNumber.url) ||
+                null;
+              return (
                 <div
                   key={`${item.item}-${idx}`}
                   className="group flex items-start justify-between gap-3 p-3 rounded-sm border border-border bg-card/50 hover:border-primary/30 transition-colors"
                 >
-                  <div className="min-w-0">
-                    <div className="font-display text-sm text-ink">{item.item}</div>
-                    <div className="font-mono text-[9px] text-muted-foreground uppercase tracking-tight">
-                      <ProvenanceMark provenance={item.provenance} showAssumption={false}>
-                        {item.supplier}
-                      </ProvenanceMark>
-                      {" · "}
-                      {item.cat}
-                      {item.catalogueNumber ? ` · cat. ${item.catalogueNumber}` : ""}
-                      {" · "}
-                      {item.provenance.kind === "sourced" ? "SOURCED" : "ESTIMATED"}
+                  <div className="min-w-0 space-y-1">
+                    <div className="font-display text-sm text-ink">
+                      {item.item}
+                      {item.criticalPath ? (
+                        <span className="ml-2 font-mono text-[9px] uppercase tracking-wider text-primary">
+                          critical path
+                        </span>
+                      ) : null}
                     </div>
-                    {item.provenance?.kind === "sourced" && item.provenance.url ? (
+                    <FieldLine label="Supplier" value={item.supplier} provenance={fields.supplier} />
+                    <FieldLine
+                      label="Catalogue"
+                      value={item.catalogueNumber ?? "—"}
+                      provenance={fields.catalogueNumber}
+                    />
+                    <FieldLine
+                      label="Lead"
+                      value={
+                        item.leadLabel ??
+                        (item.leadWeeks
+                          ? `${item.leadWeeks} week${item.leadWeeks === 1 ? "" : "s"}`
+                          : "—")
+                      }
+                      provenance={fields.leadTime}
+                    />
+                    {href ? (
                       <a
-                        href={item.provenance.url}
+                        href={href}
                         target="_blank"
                         rel="noreferrer"
                         className="mt-1.5 inline-flex items-center gap-1 font-mono text-[9px] uppercase tracking-wider text-primary hover:underline"
                       >
-                        Sourced document
+                        Product page
                         <ExternalLink className="h-2.5 w-2.5" />
                       </a>
-                    ) : (
-                      <div className="mt-1.5 text-[11px] italic text-ink-soft">
-                        {item.provenance?.assumption ?? "Model estimate; not a quotation."}
-                      </div>
-                    )}
+                    ) : null}
                   </div>
-                  <div className="shrink-0 font-mono text-sm text-ink tabular-nums">
-                    <ProvenanceMark provenance={item.provenance} showAssumption={false}>
-                      {money.format(item.cost)}
-                    </ProvenanceMark>
+                  <div className="shrink-0 text-right">
+                    <div className="font-mono text-sm text-ink tabular-nums">
+                      <ProvenanceMark provenance={fields.price}>{priceLabel(item, money)}</ProvenanceMark>
+                    </div>
+                    <FieldFlag provenance={fields.price} />
                   </div>
                 </div>
-            ))
+              );
+            })
           ) : (
             <div className="py-12 text-center border border-dashed border-border rounded-sm">
               <p className="font-mono text-[10px] text-muted-foreground uppercase tracking-wider">

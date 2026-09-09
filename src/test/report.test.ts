@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { convertFromBase, formatMoney, FALLBACK_RATE_TABLE } from "@/lib/currency";
+import { convertFromBase, convertToBase, formatMoney, FALLBACK_RATE_TABLE } from "@/lib/currency";
 import { resolveSupplierLink } from "@/lib/suppliers";
 import { estimated } from "@/lib/provenance";
 import { budgetTotal, hasReportContent, toBudgetCsv, toMarkdown, type ResearchReport } from "@/lib/report";
@@ -45,6 +45,12 @@ const report = (over: Partial<ResearchReport> = {}): ResearchReport => ({
       cat: "Chemicals",
       cost: 250,
       provenance: estimated("Lab-scale list-price order of magnitude, not a quote."),
+      fields: {
+        supplier: estimated("Supplier was not resolved against a catalogue page."),
+        catalogueNumber: estimated("Catalogue number was not taken from a product page."),
+        price: estimated("Lab-scale list-price order of magnitude, not a quote."),
+        leadTime: estimated("Lead time was not extracted from a product page."),
+      },
     },
     {
       item: "Lab technician",
@@ -52,6 +58,12 @@ const report = (over: Partial<ResearchReport> = {}): ResearchReport => ({
       cat: "Labor",
       cost: 2000,
       provenance: estimated("Internal cost centre; figure is a model estimate, not a quote."),
+      fields: {
+        supplier: estimated("Internal cost centre; figure is a model estimate, not a quote."),
+        catalogueNumber: estimated("Catalogue number was not taken from a product page."),
+        price: estimated("Internal cost centre; figure is a model estimate, not a quote."),
+        leadTime: estimated("Lead time was not extracted from a product page."),
+      },
     },
   ],
   timeline: [{ week: 1, task: "Order reagents" }],
@@ -72,6 +84,10 @@ describe("currency conversion", () => {
 
   it("converts using the rate table", () => {
     expect(convertFromBase(100, "USD", FALLBACK_RATE_TABLE)).toBeCloseTo(136);
+  });
+
+  it("converts a listed USD price back to GBP", () => {
+    expect(convertToBase(218, "USD", FALLBACK_RATE_TABLE)).toBeCloseTo(218 / 1.36);
   });
 
   it("formats without implying penny-level precision", () => {
@@ -131,7 +147,7 @@ describe("research report", () => {
 
   it("exports a CSV with provenance instead of invented catalogue links", () => {
     const csv = toBudgetCsv(report());
-    expect(csv.split("\n")[0]).toContain("Provenance");
+    expect(csv.split("\n")[0]).toContain("Price provenance");
     expect(csv).toContain("estimated");
     expect(csv).toContain("Total");
     expect(csv).not.toContain("sigmaaldrich.com");

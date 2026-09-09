@@ -1,8 +1,8 @@
 import { budgetRange, budgetTotal } from "@/lib/budget-range";
-import { convertFromBase, currencyLabel, formatMoney, type RateTable } from "@/lib/currency";
+import { convertFromBase, currencyLabel, formatListedMoney, formatMoney, type RateTable } from "@/lib/currency";
 import { durationToHours, formatWorkingDuration } from "@/lib/duration";
 import { getNoveltyVerdict } from "@/lib/novelty";
-import { estimated } from "@/lib/provenance";
+import { budgetFields, estimated } from "@/lib/provenance";
 import { sourceTierLabel } from "@/lib/source-tier";
 import type {
   BudgetItem,
@@ -228,15 +228,19 @@ export function toMarkdown(report: ResearchReport): string {
       lines.push(`Total: **${reportMoney(report, range.point)}** (${currencyLabel(report.currency)})`);
     }
     lines.push("");
-    lines.push(`| Item | Supplier | Catalogue | Category | Cost | Provenance |`);
-    lines.push(`| --- | --- | --- | --- | ---: | --- |`);
+    lines.push(`| Item | Supplier | Catalogue | Pack | Lead | Price |`);
+    lines.push(`| --- | --- | --- | --- | --- | ---: |`);
     for (const item of report.budget) {
-      const provenance =
-        item.provenance.kind === "sourced" && item.provenance.url
-          ? `sourced ${item.provenance.url}`
-          : `estimated — ${item.provenance.assumption ?? "model estimate"}`;
+      const fields = budgetFields(item);
+      const flag = (p: typeof fields.supplier) => (p.kind === "sourced" ? "SOURCED" : "ESTIMATED");
+      const listed =
+        fields.price.kind === "sourced" && typeof item.listedPrice === "number" && item.listedCurrency
+          ? `${formatListedMoney(item.listedPrice, item.listedCurrency)}${item.packSize ? ` / ${item.packSize}` : ""}`
+          : reportMoney(report, item.cost);
+      const lead =
+        item.leadLabel ?? (item.leadWeeks ? `${item.leadWeeks} weeks` : "—");
       lines.push(
-        `| ${item.item} | ${item.supplier} | ${item.catalogueNumber ?? "—"} | ${item.cat} | ${reportMoney(report, item.cost)}${factMark(item.provenance)} | ${provenance} |`,
+        `| ${item.item}${item.criticalPath ? " (critical path)" : ""} | ${item.supplier} ${flag(fields.supplier)} | ${item.catalogueNumber ?? "—"} ${flag(fields.catalogueNumber)} | ${item.packSize ?? "—"} | ${lead} ${flag(fields.leadTime)} | ${listed} ${flag(fields.price)} |`,
       );
     }
     lines.push("");
@@ -298,16 +302,18 @@ export function toBudgetCsv(report: ResearchReport): string {
   };
 
   const rows = [
-    ["Item", "Supplier", "Catalogue", "Category", `Cost (${report.currency})`, "Provenance", "Assumption or source"].join(","),
+    ["Item", "Supplier", "Catalogue", "Pack", "Lead", `Price (${report.currency})`, "Supplier provenance", "Price provenance"].join(","),
     ...report.budget.map((item) => {
+      const fields = budgetFields(item);
       return [
         escape(item.item),
         escape(item.supplier),
         escape(item.catalogueNumber ?? ""),
-        escape(item.cat),
+        escape(item.packSize ?? ""),
+        escape(item.leadLabel ?? (item.leadWeeks != null ? `${item.leadWeeks} weeks` : "")),
         Math.round(convertFromBase(item.cost, report.currency, report.rateTable)),
-        item.provenance.kind,
-        escape(item.provenance.url ?? item.provenance.assumption ?? ""),
+        fields.supplier.kind,
+        fields.price.kind,
       ].join(",");
     }),
     ["Total", "", "", Math.round(convertFromBase(budgetTotal(report.budget), report.currency, report.rateTable)), ""].join(","),

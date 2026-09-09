@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { estimated, sourced } from "@/lib/provenance";
+import { estimated, estimatedFields, sourced } from "@/lib/provenance";
 import { budgetRange } from "@/lib/budget-range";
 import {
+  applyCatalogueMatch,
   extractCatalogueNumber,
   fillImpliedBudgetItems,
   matchCatalogueHit,
@@ -10,7 +11,15 @@ import {
 } from "@/lib/catalogue";
 import { detectGovernance } from "@/lib/governance";
 import { literatureOverlap, noveltyLabel } from "@/lib/novelty-score";
-import { deriveRoadmap, ROADMAP_GAP_DAYS, ROADMAP_LEAD_DAYS } from "@/lib/roadmap";
+import { listedPriceIsSourced, parseProductPage } from "@/lib/product-extract";
+import {
+  deriveRoadmap,
+  longestSourcedLead,
+  markCriticalPath,
+  ROADMAP_GAP_DAYS,
+  ROADMAP_LEAD_DAYS,
+  roadmapLeadFromBudget,
+} from "@/lib/roadmap";
 import { classifySourceTier, sortPapersByTier } from "@/lib/source-tier";
 import { durationToHours } from "@/lib/duration";
 import type { BudgetItem, ProtocolStep } from "@/types/research";
@@ -24,6 +33,16 @@ const step = (over: Partial<ProtocolStep> = {}): ProtocolStep => ({
   confidence: "high",
   confidenceReason: "routine",
   quantities: [],
+  ...over,
+});
+
+const line = (over: Partial<BudgetItem> = {}): BudgetItem => ({
+  item: "Cas9",
+  supplier: "supplier not resolved",
+  cat: "Reagents",
+  cost: 200,
+  provenance: estimated(),
+  fields: estimatedFields(),
   ...over,
 });
 
@@ -98,6 +117,35 @@ describe("roadmap from protocol durations", () => {
     expect(calendarDays).toBe(19);
     expect(roadmap.calendar).toBe("3.8 weeks");
   });
+
+  it("uses the longest sourced catalogue lead and names the driving item", () => {
+    const budget = markCriticalPath([
+      line({
+        item: "dCas9-p300 plasmid",
+        leadWeeks: 6,
+        leadSourcedDate: "20 October 2026",
+        fields: estimatedFields({
+          leadTime: sourced("https://www.sigmaaldrich.com/GB/en/product/sigma/dcas9p300"),
+        }),
+      }),
+      line({
+        item: "hygromycin",
+        leadWeeks: 1,
+        fields: estimatedFields({
+          leadTime: sourced("https://www.sigmaaldrich.com/GB/en/product/sigma/h3274"),
+        }),
+      }),
+    ]);
+    expect(longestSourcedLead(budget)?.item).toBe("dCas9-p300 plasmid");
+    expect(budget.find((item) => item.item === "dCas9-p300 plasmid")?.criticalPath).toBe(true);
+    expect(budget.find((item) => item.item === "hygromycin")?.criticalPath).toBe(false);
+
+    const lead = roadmapLeadFromBudget(budget);
+    const roadmap = deriveRoadmap([step({ title: "Transform", duration: "1 week" })], lead);
+    expect(roadmap.slackAssumption).toMatch(/Lead time driven by dCas9-p300 plasmid, 6 weeks, sourced 20 October 2026/);
+    expect(roadmap.tasks[0].task).toMatch(/dCas9-p300 plasmid/);
+    expect(roadmap.tasks[0].task).toMatch(/6 weeks/);
+  });
 });
 
 describe("governance detection", () => {
@@ -155,50 +203,98 @@ describe("catalogue resolution", () => {
 
   it("picks the highest-cost reagent, not labour", () => {
     const budget: BudgetItem[] = [
-      { item: "Technician", supplier: "Internal", cat: "Labor", cost: 4000, provenance: estimated() },
-      { item: "Cas9", supplier: "supplier not resolved", cat: "Reagents", cost: 800, provenance: estimated() },
-      { item: "Tips", supplier: "supplier not resolved", cat: "Consumables", cost: 40, provenance: estimated() },
+      line({ item: "Technician", supplier: "Internal", cat: "Labor", cost: 4000 }),
+      line({ item: "Cas9", cost: 800 }),
+      line({ item: "Tips", cat: "Consumables", cost: 40 }),
     ];
     expect(pickCatalogueTarget(budget)?.item).toBe("Cas9");
   });
 
   it("skips greenhouse access when choosing a catalogue target", () => {
     const budget: BudgetItem[] = [
-      {
+      line({
         item: "Greenhouse space and irrigation system",
-        supplier: "supplier not resolved",
         cat: "Infrastructure",
         cost: 500,
-        provenance: estimated(),
-      },
-      {
-        item: "Hygromycin B",
-        supplier: "supplier not resolved",
-        cat: "Reagents",
-        cost: 30,
-        provenance: estimated(),
-      },
+      }),
+      line({ item: "Hygromycin B", cost: 30 }),
     ];
     expect(pickCatalogueTarget(budget)?.item).toBe("Hygromycin B");
   });
 
   it("adds protocol quantities the budget omitted", () => {
-    const filled = fillImpliedBudgetItems(
-      ["Cas9 nuclease"],
-      [{ item: "Tips", supplier: "supplier not resolved", cat: "Consumables", cost: 40, provenance: estimated() }],
-    );
+    const filled = fillImpliedBudgetItems(["Cas9 nuclease"], [line({ item: "Tips", cat: "Consumables", cost: 40 })]);
     expect(filled.some((item) => item.item === "Cas9 nuclease")).toBe(true);
-    expect(filled.every((item) => item.provenance.kind === "estimated" || item.provenance.kind === "sourced")).toBe(
-      true,
+    expect(filled.every((item) => item.fields.price.kind === "estimated")).toBe(true);
+  });
+
+  it("treats a Sigma path SKU as a real catalogue number, not a fabrication", () => {
+    expect(
+      extractCatalogueNumber("https://www.sigmaaldrich.com/GB/en/product/sigma/dcas9p300"),
+    ).toBe("DCAS9P300");
+  });
+
+  it("sources supplier and catalogue without claiming the model price", () => {
+    const resolved = applyCatalogueMatch(line({ item: "dCas9-p300 plasmid", cost: 200 }), {
+      supplier: "Sigma-Aldrich",
+      catalogueNumber: "DCAS9P300",
+      url: "https://www.sigmaaldrich.com/GB/en/product/sigma/dcas9p300",
+    });
+    expect(resolved.fields.supplier.kind).toBe("sourced");
+    expect(resolved.fields.catalogueNumber.kind).toBe("sourced");
+    expect(resolved.fields.price.kind).toBe("estimated");
+    expect(resolved.fields.leadTime.kind).toBe("estimated");
+    expect(resolved.cost).toBe(200);
+  });
+
+  it("sources price only when the fetched page lists currency and pack size", () => {
+    const extract = parseProductPage(
+      "CRISPR-dCas9-p300\n£218.00\nPack Size 50 µg\nEstimated to ship on October 20, 2026",
+      new Date("2026-09-09T12:00:00Z"),
     );
+    expect(listedPriceIsSourced(extract)).toBe(true);
+    const resolved = applyCatalogueMatch(
+      line({ item: "dCas9-p300 plasmid", cost: 200 }),
+      {
+        supplier: "Sigma-Aldrich",
+        catalogueNumber: "DCAS9P300",
+        url: "https://www.sigmaaldrich.com/GB/en/product/sigma/dcas9p300",
+      },
+      extract,
+    );
+    expect(resolved.fields.price.kind).toBe("sourced");
+    expect(resolved.listedPrice).toBe(218);
+    expect(resolved.listedCurrency).toBe("GBP");
+    expect(resolved.packSize).toMatch(/50/);
+    expect(resolved.cost).toBe(218);
+    expect(resolved.fields.leadTime.kind).toBe("sourced");
+    expect(resolved.leadWeeks).toBe(6);
+  });
+});
+
+describe("product page extract", () => {
+  it("does not source a price that lacks a pack size", () => {
+    const extract = parseProductPage("£218.00 Estimated to ship on October 20, 2026");
+    expect(extract.listedPrice).toBe(218);
+    expect(listedPriceIsSourced(extract)).toBe(false);
   });
 });
 
 describe("budget range", () => {
-  it("widens the total when any line is estimated", () => {
+  it("widens the total when any price is estimated", () => {
     const range = budgetRange([
-      { item: "A", supplier: "supplier not resolved", cat: "Reagents", cost: 100, provenance: estimated() },
-      { item: "B", supplier: "Sigma-Aldrich", cat: "Reagents", cost: 200, provenance: sourced("https://example.org") },
+      line({ item: "A", cost: 100 }),
+      line({
+        item: "B",
+        supplier: "Sigma-Aldrich",
+        cost: 200,
+        provenance: sourced("https://example.org"),
+        fields: estimatedFields({
+          supplier: sourced("https://example.org"),
+          catalogueNumber: sourced("https://example.org"),
+          price: sourced("https://example.org"),
+        }),
+      }),
     ]);
     expect(range.hasEstimates).toBe(true);
     expect(range.low).toBe(270);
@@ -206,9 +302,33 @@ describe("budget range", () => {
     expect(range.point).toBe(300);
   });
 
-  it("keeps a point total when every line is sourced", () => {
+  it("still widens when supplier is sourced but price was not extracted", () => {
     const range = budgetRange([
-      { item: "A", supplier: "Sigma-Aldrich", cat: "Reagents", cost: 100, provenance: sourced("https://a.example") },
+      line({
+        item: "plasmid",
+        supplier: "Sigma-Aldrich",
+        cost: 200,
+        provenance: sourced("https://www.sigmaaldrich.com/product"),
+        fields: estimatedFields({
+          supplier: sourced("https://www.sigmaaldrich.com/product"),
+          catalogueNumber: sourced("https://www.sigmaaldrich.com/product"),
+        }),
+      }),
+    ]);
+    expect(range.hasEstimates).toBe(true);
+  });
+
+  it("keeps a point total when every price is sourced", () => {
+    const range = budgetRange([
+      line({
+        item: "A",
+        supplier: "Sigma-Aldrich",
+        cost: 100,
+        provenance: sourced("https://a.example"),
+        fields: estimatedFields({
+          price: sourced("https://a.example"),
+        }),
+      }),
     ]);
     expect(range.hasEstimates).toBe(false);
     expect(range.low).toBe(100);

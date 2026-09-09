@@ -39,13 +39,31 @@ export interface ProtocolStep {
   quantities: ProtocolQuantity[];
 }
 
+export interface BudgetFieldProvenance {
+  supplier: Provenance;
+  catalogueNumber: Provenance;
+  price: Provenance;
+  leadTime: Provenance;
+}
+
 export interface BudgetItem {
   item: string;
   supplier: string;
   cat: string;
+  /** GBP point figure used for totals. Sourced only when fields.price is sourced. */
   cost: number;
+  /** Identity of the line (supplier/catalogue URL). Not a claim that price was verified. */
   provenance: Provenance;
   catalogueNumber?: string;
+  fields: BudgetFieldProvenance;
+  packSize?: string;
+  listedCurrency?: string;
+  listedPrice?: number;
+  leadWeeks?: number;
+  leadLabel?: string;
+  leadSourcedDate?: string;
+  /** True when this item's sourced lead is the longest in the campaign. */
+  criticalPath?: boolean;
 }
 
 export interface TimelineTask {

@@ -1,4 +1,5 @@
-import { estimated, sourced } from "./provenance";
+import { estimated, estimatedFields, sourced } from "./provenance";
+import { listedPriceIsSourced, listedPriceToGbp, type ProductExtract } from "./product-extract";
 import { isInternalCostCentre } from "./suppliers";
 import type { BudgetItem } from "../types/research";
 
@@ -115,12 +116,41 @@ export function matchCatalogueHit(hits: CatalogueHit[], itemName: string): Catal
   return null;
 }
 
-export function applyCatalogueMatch(item: BudgetItem, match: CatalogueMatch): BudgetItem {
+export function applyCatalogueMatch(
+  item: BudgetItem,
+  match: CatalogueMatch,
+  extract?: ProductExtract,
+): BudgetItem {
+  const priceSourced = listedPriceIsSourced(extract);
+  const leadSourced = typeof extract?.leadWeeks === "number" && Number.isFinite(extract.leadWeeks);
+  const cost = priceSourced
+    ? listedPriceToGbp(extract!.listedPrice!, extract!.listedCurrency!)
+    : item.cost;
+
   return {
     ...item,
     supplier: match.supplier,
     catalogueNumber: match.catalogueNumber,
+    cost,
     provenance: sourced(match.url),
+    packSize: extract?.packSize,
+    listedCurrency: extract?.listedCurrency,
+    listedPrice: extract?.listedPrice,
+    leadWeeks: extract?.leadWeeks,
+    leadLabel: extract?.leadLabel,
+    leadSourcedDate: extract?.shipDate,
+    fields: {
+      supplier: sourced(match.url),
+      catalogueNumber: match.catalogueNumber
+        ? sourced(match.url)
+        : estimated("Catalogue number was not found on the product page."),
+      price: priceSourced
+        ? sourced(match.url)
+        : estimated("Price was not extracted from the fetched product page."),
+      leadTime: leadSourced
+        ? sourced(match.url)
+        : estimated("Availability was not extracted from the fetched product page."),
+    },
   };
 }
 
@@ -135,12 +165,16 @@ export function fillImpliedBudgetItems(protocolQuantities: string[], budget: Bud
       (item) => item.includes(key.toLowerCase()) || key.toLowerCase().includes(item),
     );
     if (already) continue;
+    const assumption = "Implied by a protocol quantity; not listed in the draft budget.";
     extras.push({
       item: key,
       supplier: "supplier not resolved",
       cat: "Reagents",
       cost: 150,
-      provenance: estimated("Implied by a protocol quantity; not listed in the draft budget."),
+      provenance: estimated(assumption),
+      fields: estimatedFields({
+        price: estimated(assumption),
+      }),
     });
     existing.push(key.toLowerCase());
   }

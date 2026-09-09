@@ -28,7 +28,8 @@ import {
   normalizeQuantity,
   sanitizeBudgetItem,
 } from "../src/lib/provenance";
-import { deriveRoadmap } from "../src/lib/roadmap";
+import { fetchProductPageText, parseProductPage } from "../src/lib/product-extract";
+import { deriveRoadmap, markCriticalPath, roadmapLeadFromBudget } from "../src/lib/roadmap";
 import { classifySourceTier, sortPapersByTier } from "../src/lib/source-tier";
 import { buildSynthesisPrompt } from "../src/lib/synthesis-prompt";
 
@@ -132,9 +133,11 @@ export async function buildResearchBundle(
   const quantities = plan.protocol.flatMap((step) => step.quantities.map((quantity) => quantity.label));
   let budget = fillImpliedBudgetItems(quantities, plan.budget);
   budget = await resolveHighestCostCatalogue(budget, env.tavilyApiKey, allowedUrls);
+  budget = markCriticalPath(budget);
 
   const protocol = plan.protocol;
-  const roadmap = deriveRoadmap(protocol);
+  const lead = roadmapLeadFromBudget(budget);
+  const roadmap = deriveRoadmap(protocol, lead);
   const governance = detectGovernance(request.hypothesis, protocol);
   const labelledPapers = sortPapersByTier(
     papers.map(({ title, url, score: paperScore }) => ({
@@ -169,17 +172,21 @@ async function resolveHighestCostCatalogue(
   allowedUrls: Set<string>,
 ): Promise<BudgetItem[]> {
   const targets = pickCatalogueTargets(budget, 6);
-  let current = budget;
+  let current = [...budget];
 
   for (const target of targets) {
+    const index = current.findIndex(
+      (item) => item.item === target.item && item.cat === target.cat && item.cost === target.cost,
+    );
+    if (index < 0) continue;
     try {
       const hits = await searchTavily(catalogueSearchQuery(target.item), apiKey, 5);
       const match = matchCatalogueHit(hits, target.item);
       if (!match) continue;
       allowedUrls.add(match.url);
-      const resolved = applyCatalogueMatch(target, match);
-      current = current.map((item) => (item === target ? resolved : item));
-      return current;
+      const page = await fetchProductPageText(match.url, apiKey);
+      const extract = page ? parseProductPage(page) : undefined;
+      current[index] = applyCatalogueMatch(current[index], match, extract);
     } catch {
       continue;
     }

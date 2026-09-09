@@ -121,6 +121,13 @@ export function convertFromBase(amount: number, currency: string, table: RateTab
   return amount * rate;
 }
 
+/** Inverse of convertFromBase: listed foreign-currency amount → GBP. */
+export function convertToBase(amount: number, currency: string, table: RateTable): number {
+  const rate = table.rates[currency];
+  if (!rate || !Number.isFinite(amount) || rate === 0) return amount;
+  return amount / rate;
+}
+
 /**
  * Budget figures are order-of-magnitude estimates, so they are rendered without
  * minor units to avoid implying more precision than the model can offer.
@@ -135,6 +142,21 @@ export function formatMoney(amount: number, currency: string): string {
     }).format(amount);
   } catch {
     return `${currency} ${Math.round(amount).toLocaleString()}`;
+  }
+}
+
+/** Catalogue-listed figure with minor units and the listed currency. */
+export function formatListedMoney(amount: number, currency: string): string {
+  const meta = CURRENCY_BY_CODE.get(currency);
+  try {
+    return new Intl.NumberFormat(meta?.locale ?? "en-GB", {
+      style: "currency",
+      currency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(amount);
+  } catch {
+    return `${currency} ${amount.toFixed(2)}`;
   }
 }
 
