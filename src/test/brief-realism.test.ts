@@ -187,6 +187,27 @@ describe("catalogue resolution", () => {
     );
   });
 
+  it("does not treat the RFP variant as the untagged dCas9-p300 plasmid", () => {
+    const match = matchCatalogueHit(
+      [
+        {
+          title: "CRISPR dCas9-p300 RFP Activator",
+          url: "https://www.sigmaaldrich.com/US/es/product/sigma/dcas9p300rfp",
+          content: "dCas9-p300 RFP expression plasmid",
+        },
+        {
+          title: "Sigma CRISPR dCas9-p300 Activator Expression Plasmid",
+          url: "https://www.sigmaaldrich.com/US/en/product/sigma/dcas9p300",
+          content: "packaging. vial of 50 μL ; DNA (1μg of plasmid DNA)",
+        },
+      ],
+      "dCas9-p300 expression vector",
+    );
+    expect(match?.url).toContain("/dcas9p300");
+    expect(match?.url).not.toMatch(/rfp/i);
+    expect(match?.catalogueNumber).toBe("DCAS9P300");
+  });
+
   it("accepts a catalogue hit only from a known supplier host that mentions the item", () => {
     const match = matchCatalogueHit(
       [

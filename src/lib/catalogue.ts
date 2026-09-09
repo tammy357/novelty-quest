@@ -134,6 +134,7 @@ export function matchCatalogueHit(hits: CatalogueHit[], itemName: string): Catal
     .toLowerCase()
     .split(/[\s/_-]+/)
     .filter((token) => token.length > 3);
+  const matches: CatalogueMatch[] = [];
   for (const hit of hits) {
     const supplier = supplierFromCatalogueUrl(hit.url);
     if (!supplier) continue;
@@ -141,14 +142,36 @@ export function matchCatalogueHit(hits: CatalogueHit[], itemName: string): Catal
     const blob = `${hit.title} ${hit.content}`.toLowerCase();
     const mentionsItem = needle.length === 0 || needle.some((token) => blob.includes(token));
     if (!mentionsItem) continue;
-    return {
+    const catalogueNumber = extractCatalogueNumber(`${hit.url} ${hit.title} ${hit.content}`);
+    if (!skuCompatible(itemName, hit.url, catalogueNumber)) continue;
+    matches.push({
       supplier,
-      catalogueNumber: extractCatalogueNumber(`${hit.url} ${hit.title} ${hit.content}`),
+      catalogueNumber,
       url: hit.url,
       snippet: `${hit.title}\n${hit.content}`,
-    };
+    });
   }
-  return null;
+  matches.sort((a, b) => catalogueHitScore(b) - catalogueHitScore(a));
+  return matches[0] ?? null;
+}
+
+function skuCompatible(itemName: string, url: string, catalogue?: string): boolean {
+  const item = itemName.toLowerCase();
+  const sku = `${url} ${catalogue ?? ""}`.toLowerCase();
+  for (const tag of ["rfp", "gfp", "lenti", "vp64"]) {
+    if (!item.includes(tag) && sku.includes(tag)) return false;
+  }
+  return true;
+}
+
+function catalogueHitScore(match: CatalogueMatch): number {
+  const url = match.url;
+  let score = 0;
+  if (/\/(gb|uk)\/en\//i.test(url)) score += 3;
+  else if (/\/us\/en\//i.test(url)) score += 2;
+  else if (/\/en\//i.test(url)) score += 1;
+  if (match.catalogueNumber) score += 2;
+  return score;
 }
 
 export function applyCatalogueMatch(
