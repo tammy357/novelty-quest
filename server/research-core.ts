@@ -1,11 +1,22 @@
 import type {
   BudgetItem,
+  FailureMode,
   ProtocolStep,
   ResearchRequest,
   ResearchResponse,
   TimelineTask,
 } from "../src/types/research";
 import { blendNoveltyScore, literatureNoveltyScore } from "../src/lib/novelty-score";
+import {
+  SCORE_ASSUMPTION,
+  coerceProvenance,
+  estimated,
+  normalizeConfidence,
+  normalizeFailure,
+  normalizeQuantity,
+  sanitizeBudgetItem,
+} from "../src/lib/provenance";
+import { buildSynthesisPrompt } from "../src/lib/synthesis-prompt";
 
 export type ServerEnv = {
   tavilyApiKey?: string;
@@ -29,7 +40,7 @@ type EvidenceHit = {
   score?: number;
 };
 
-type PlanShape = Pick<ResearchResponse, "protocol" | "budget" | "timeline" | "rationale"> & {
+type PlanShape = Pick<ResearchResponse, "protocol" | "budget" | "timeline" | "rationale" | "failures"> & {
   judgedScore?: number;
   directPriors?: number;
 };
@@ -94,8 +105,9 @@ export async function buildResearchBundle(
   }
 
   const papers = await searchTavily(request.hypothesis, env.tavilyApiKey);
+  const allowedUrls = new Set(papers.map((paper) => paper.url));
   const literature = literatureNoveltyScore(request.hypothesis, papers);
-  const plan = await synthesizePlan(request.hypothesis, papers, env);
+  const plan = await synthesizePlan(request.hypothesis, papers, env, allowedUrls);
   const score = blendNoveltyScore({
     literature,
     judged: plan.judgedScore,
@@ -105,12 +117,14 @@ export async function buildResearchBundle(
   return {
     score,
     rationale: plan.rationale,
+    scoreProvenance: estimated(SCORE_ASSUMPTION),
     papers: papers.map(({ title, url, score: paperScore }) => ({
       title,
       url,
       score: paperScore,
     })),
     protocol: plan.protocol,
+    failures: plan.failures,
     budget: plan.budget,
     timeline: plan.timeline,
   };
@@ -146,46 +160,28 @@ async function searchTavily(hypothesis: string, apiKey: string): Promise<Evidenc
     }));
 }
 
-function buildSynthesisPrompt(hypothesis: string, papers: EvidenceHit[]): string {
-  const evidence = papers.slice(0, 5).map((paper, index) => ({
-    n: index + 1,
+function synthesizePromptPapers(papers: EvidenceHit[]) {
+  return papers.map((paper) => ({
     title: paper.title,
+    url: paper.url,
+    snippet: paper.content,
     relevance: paper.score != null ? Number(paper.score.toFixed(2)) : undefined,
-    snippet: paper.content.slice(0, 140),
   }));
-
-  return `Score this research claim and write a complete experimental campaign. Return ONLY JSON.
-
-Hypothesis: ${JSON.stringify(hypothesis)}
-Literature: ${JSON.stringify(evidence)}
-
-novelty.score scores THIS claim (intervention + system + endpoint), not the field. Reviews and encyclopedias are not direct prior art. directPriors = how many listed papers already tested this same claim. 80-95 untested; 55-79 related but untested variant; 30-54 close published variants; 5-29 already demonstrated.
-
-protocol MUST be an array of 6 to 8 sequential lab steps (prep, intervention, controls, measurement, analysis, validation). Never one combined step. Each title must name the actual procedure for THIS experiment (not generic labels like "Apply the intervention"). Each step: title, 1-2 sentence detail, duration, technique. budget: 5-8 GBP integer line items. timeline: 6-10 weekly tasks.
-
-{
-  "novelty": {"score": 72, "directPriors": 1, "rationale": "What exists vs what this claim still tests."},
-  "protocol": [
-    {"title": "specific prep step", "detail": "...", "duration": "3 days", "technique": "..."},
-    {"title": "specific intervention step", "detail": "...", "duration": "1 week", "technique": "..."},
-    {"title": "specific control step", "detail": "...", "duration": "1 week", "technique": "..."},
-    {"title": "specific measurement step", "detail": "...", "duration": "4 days", "technique": "..."},
-    {"title": "specific analysis step", "detail": "...", "duration": "3 days", "technique": "..."},
-    {"title": "specific validation step", "detail": "...", "duration": "1 week", "technique": "..."}
-  ],
-  "budget": [{"item": "string", "supplier": "string", "cat": "string", "cost": 100}],
-  "timeline": [{"week": 1, "task": "string"}]
-}`;
 }
 
-async function synthesizePlan(hypothesis: string, papers: EvidenceHit[], env: ServerEnv): Promise<PlanShape> {
-  const prompt = buildSynthesisPrompt(hypothesis, papers);
+async function synthesizePlan(
+  hypothesis: string,
+  papers: EvidenceHit[],
+  env: ServerEnv,
+  allowedUrls: Set<string>,
+): Promise<PlanShape> {
+  const prompt = buildSynthesisPrompt(hypothesis, synthesizePromptPapers(papers));
 
   if (env.groqApiKey) {
-    return synthesizePlanWithGroq(prompt, env.groqApiKey, env.groqModel);
+    return synthesizePlanWithGroq(prompt, env.groqApiKey, env.groqModel, allowedUrls);
   }
 
-  return synthesizePlanWithGemini(prompt, env.googleGenerativeAiApiKey!, env.geminiModel);
+  return synthesizePlanWithGemini(prompt, env.googleGenerativeAiApiKey!, env.geminiModel, allowedUrls);
 }
 
 function asArray(value: unknown): unknown[] {
@@ -199,43 +195,63 @@ function asArray(value: unknown): unknown[] {
   return [];
 }
 
-function normalizeProtocol(raw: unknown): ProtocolStep[] {
+function normalizeProtocol(raw: unknown, allowedUrls: Set<string>): ProtocolStep[] {
   return asArray(raw)
     .map((step) => {
       if (typeof step === "string") {
         const title = step.trim();
         return title
-          ? { title, detail: title, duration: "1 week", technique: "standard lab practice" }
+          ? {
+              title,
+              detail: title,
+              duration: "1 week",
+              durationProvenance: estimated("Defaulted to one week because no duration was given."),
+              technique: "unspecified",
+              confidence: "medium" as const,
+              confidenceReason: "Confidence was not stated; treat the step as unverified.",
+              quantities: [],
+            }
           : null;
       }
       if (!step || typeof step !== "object") return null;
       const record = step as Record<string, unknown>;
       const title = String(record.title ?? record.step ?? record.name ?? "").trim();
       if (!title) return null;
+      const { confidence, confidenceReason } = normalizeConfidence(
+        record.confidence,
+        record.confidenceReason ?? record.reason,
+      );
       return {
         title,
         detail: String(record.detail ?? record.description ?? record.method ?? "").trim() || title,
         duration: String(record.duration ?? record.time ?? "").trim() || "1 week",
-        technique: String(record.technique ?? record.method ?? "").trim() || "standard lab practice",
+        durationProvenance: coerceProvenance(record.durationProvenance ?? record.provenance, allowedUrls),
+        technique: String(record.technique ?? record.method ?? "").trim() || "unspecified",
+        confidence,
+        confidenceReason,
+        quantities: asArray(record.quantities ?? record.reagents)
+          .map((quantity) => normalizeQuantity(quantity, allowedUrls))
+          .filter((quantity): quantity is NonNullable<typeof quantity> => quantity !== null),
       };
     })
     .filter((step): step is ProtocolStep => step !== null);
 }
 
-function normalizeBudget(raw: unknown): BudgetItem[] {
+function normalizeBudget(raw: unknown, allowedUrls: Set<string>): BudgetItem[] {
   return asArray(raw)
     .map((item) => {
       if (!item || typeof item !== "object") return null;
       const record = item as Record<string, unknown>;
       const name = String(record.item ?? record.name ?? "").trim();
       if (!name) return null;
-      const cost = Number(record.cost);
-      return {
-        item: name,
-        supplier: String(record.supplier ?? record.vendor ?? "Specialist supplier").trim() || "Specialist supplier",
-        cat: String(record.cat ?? record.category ?? "Consumables").trim() || "Consumables",
-        cost: Number.isFinite(cost) ? Math.round(cost) : 0,
-      };
+      return sanitizeBudgetItem(
+        name,
+        String(record.supplier ?? record.vendor ?? ""),
+        String(record.cat ?? record.category ?? "Consumables"),
+        Number(record.cost),
+        record.provenance,
+        allowedUrls,
+      );
     })
     .filter((item): item is BudgetItem => item !== null);
 }
@@ -256,7 +272,7 @@ function normalizeTimeline(raw: unknown): TimelineTask[] {
     .filter((item): item is TimelineTask => item !== null);
 }
 
-function parsePlan(raw: string): PlanShape {
+function parsePlan(raw: string, allowedUrls: Set<string>): PlanShape {
   const jsonFragment = extractJsonObject(raw);
   if (!jsonFragment) {
     throw new Error(`Model returned invalid JSON content: ${raw.slice(0, 400)}`);
@@ -277,13 +293,19 @@ function parsePlan(raw: string): PlanShape {
   const judged = Number(novelty.score ?? parsed.score);
   const direct = Number(novelty.directPriors ?? parsed.directPriors);
   const rationale = String(novelty.rationale ?? parsed.rationale ?? "").trim();
+  const protocol = normalizeProtocol(parsed.protocol, allowedUrls);
+  const stepTitles = protocol.map((step) => step.title);
+  const failures = asArray(parsed.failures ?? parsed.failureModes)
+    .map((failure) => normalizeFailure(failure, stepTitles))
+    .filter((failure): failure is FailureMode => failure !== null);
 
   return {
     judgedScore: Number.isFinite(judged) ? judged : undefined,
     directPriors: Number.isFinite(direct) ? direct : undefined,
     rationale: rationale || undefined,
-    protocol: normalizeProtocol(parsed.protocol),
-    budget: normalizeBudget(parsed.budget),
+    protocol,
+    failures,
+    budget: normalizeBudget(parsed.budget, allowedUrls),
     timeline: normalizeTimeline(parsed.timeline),
   };
 }
@@ -291,7 +313,8 @@ function parsePlan(raw: string): PlanShape {
 async function synthesizePlanWithGroq(
   prompt: string,
   apiKey: string,
-  model?: string,
+  model: string | undefined,
+  allowedUrls: Set<string>,
 ): Promise<PlanShape> {
   const selectedModel = model || "openai/gpt-oss-20b";
 
@@ -347,13 +370,14 @@ async function synthesizePlanWithGroq(
     );
   }
 
-  return parsePlan(raw);
+  return parsePlan(raw, allowedUrls);
 }
 
 async function synthesizePlanWithGemini(
   prompt: string,
   apiKey: string,
-  model?: string,
+  model: string | undefined,
+  allowedUrls: Set<string>,
 ): Promise<PlanShape> {
   const selectedModel = model || DEFAULT_MODEL;
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:generateContent?key=${apiKey}`;
@@ -383,5 +407,5 @@ async function synthesizePlanWithGemini(
     throw new Error("Gemini returned empty content.");
   }
 
-  return parsePlan(raw);
+  return parsePlan(raw, allowedUrls);
 }

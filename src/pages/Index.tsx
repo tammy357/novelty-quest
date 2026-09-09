@@ -8,10 +8,12 @@ import { ExperimentalProtocol } from "@/components/dashboard/ExperimentalProtoco
 import { BudgetTable } from "@/components/dashboard/BudgetTable";
 import { GanttChart } from "@/components/dashboard/GanttChart";
 import { PrintableReport } from "@/components/dashboard/PrintableReport";
+import { FailureModes } from "@/components/dashboard/FailureModes";
 import { fetchResearchBundle } from "@/lib/api/research";
 import { useCurrency } from "@/hooks/use-currency";
+import { SCORE_ASSUMPTION, estimated } from "@/lib/provenance";
 import { hasReportContent, type ResearchReport } from "@/lib/report";
-import type { BudgetItem, ProtocolStep, TimelineTask } from "@/types/research";
+import type { BudgetItem, FailureMode, ProtocolStep, TimelineTask } from "@/types/research";
 
 const REFERENCE = "RX-2207";
 
@@ -31,6 +33,7 @@ const Index = () => {
   const [protocolSteps, setProtocolSteps] = useState<ProtocolStep[]>([]);
   const [budgetItems, setBudgetItems] = useState<BudgetItem[]>([]);
   const [timelineTasks, setTimelineTasks] = useState<TimelineTask[]>([]);
+  const [failures, setFailures] = useState<FailureMode[]>([]);
 
   const report: ResearchReport = useMemo(
     () => ({
@@ -41,8 +44,10 @@ const Index = () => {
       rationale: noveltyData.rationale,
       papers: noveltyData.papers,
       protocol: protocolSteps,
+      failures,
       budget: budgetItems,
       timeline: timelineTasks,
+      scoreProvenance: estimated(SCORE_ASSUMPTION),
       currency: money.currency,
       rateTable: money.table,
     }),
@@ -53,6 +58,7 @@ const Index = () => {
       protocolSteps,
       budgetItems,
       timelineTasks,
+      failures,
       money.currency,
       money.table,
     ],
@@ -74,6 +80,7 @@ const Index = () => {
     setProtocolSteps([]);
     setBudgetItems([]);
     setTimelineTasks([]);
+    setFailures([]);
 
     try {
       const bundle = await fetchResearchBundle({ hypothesis });
@@ -88,6 +95,7 @@ const Index = () => {
       setProtocolSteps(bundle.protocol);
       setBudgetItems(bundle.budget);
       setTimelineTasks(bundle.timeline);
+      setFailures(bundle.failures ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error running the inquiry.");
     } finally {
@@ -150,6 +158,8 @@ const Index = () => {
                   />
                 </div>
               </div>
+
+              <FailureModes failures={failures} isLoading={isSearching} />
 
               <GanttChart
                 key={`gantt-${timelineTasks.length}-${isSearching}`}

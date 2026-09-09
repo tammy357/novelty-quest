@@ -1,36 +1,28 @@
 import { ChevronRight, CircleDot, Clock, FlaskConical } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { protocolDuration } from "@/lib/report";
-
-// 1. Updated interface to match the exact JSON structure from planner.ts
-interface AIProtocolStep {
-  title: string;
-  detail: string;
-  duration: string;
-  technique: string;
-}
+import { estimated } from "@/lib/provenance";
+import { ProvenanceMark } from "@/components/dashboard/ProvenanceMark";
+import type { ProtocolStep } from "@/types/research";
 
 interface ExperimentalProtocolProps {
-  steps?: AIProtocolStep[];
+  steps?: ProtocolStep[];
   isLoading?: boolean;
   onExport?: () => void;
 }
 
-type Step = AIProtocolStep & {
+type Step = ProtocolStep & {
   n: string;
   status: "done" | "active" | "pending";
 };
 
 export const ExperimentalProtocol = ({ steps = [], isLoading, onExport }: ExperimentalProtocolProps) => {
-  
-  // Transform the objects into display steps with numbering and status
   const displaySteps: Step[] = steps.map((s, i) => ({
     ...s,
-    n: (i + 1).toString().padStart(2, '0'),
+    n: (i + 1).toString().padStart(2, "0"),
     status: i === 0 ? "active" : "pending",
   }));
 
-  // FIX: Loading state visual
   if (isLoading) {
     return (
       <section className="paper-card h-full flex items-center justify-center py-24">
@@ -107,23 +99,43 @@ export const ExperimentalProtocol = ({ steps = [], isLoading, onExport }: Experi
                     </div>
                     <div className="flex items-center gap-1 font-mono text-[10px] text-muted-foreground tabular-nums">
                       <Clock className="h-3 w-3" />
-                      {s.duration}
+                      <ProvenanceMark provenance={s.durationProvenance ?? estimated()}>
+                        {s.duration}
+                      </ProvenanceMark>
                     </div>
                   </div>
-                  
+
                   <h4 className="font-display text-lg text-ink leading-snug">{s.title}</h4>
                   <p className="text-sm text-ink-soft mt-1 leading-relaxed">{s.detail}</p>
-                  
-                  <div className="mt-2.5 flex items-center justify-between">
+
+                  {(s.quantities ?? []).length > 0 && (
+                    <ul className="mt-2 space-y-0.5 text-xs text-ink-soft">
+                      {(s.quantities ?? []).map((quantity) => (
+                        <li key={`${quantity.label}-${quantity.value}`}>
+                          <ProvenanceMark provenance={quantity.provenance}>
+                            {quantity.label} {quantity.value}
+                          </ProvenanceMark>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <div className="mt-2.5 flex items-center justify-between gap-3">
                     <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-secondary border border-border font-mono text-[10px] uppercase tracking-wider text-ink-soft">
                       <FlaskConical className="h-2.5 w-2.5" />
                       {s.technique}
+                      {s.confidence ? ` · ${s.confidence}` : ""}
                     </span>
-                    
+
                     <button className="opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-primary">
                       Details <ChevronRight className="h-3 w-3" />
                     </button>
                   </div>
+                  {s.confidenceReason && (
+                    <p className="mt-1 font-mono text-[10px] text-muted-foreground">
+                      {s.confidence} — {s.confidenceReason}
+                    </p>
+                  )}
                 </div>
               </li>
             ))}

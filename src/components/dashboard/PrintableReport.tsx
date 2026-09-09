@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ProvenanceKey, ProvenanceMark } from "@/components/dashboard/ProvenanceMark";
 import { getNoveltyVerdict } from "@/lib/novelty";
 import {
   budgetByCategory,
@@ -9,7 +10,7 @@ import {
   type ResearchReport,
 } from "@/lib/report";
 import { currencyLabel } from "@/lib/currency";
-import { resolveSupplierLink } from "@/lib/suppliers";
+import { estimated } from "@/lib/provenance";
 
 const STATUS_INK: Record<string, string> = {
   red: "#c2192b",
@@ -64,6 +65,7 @@ export const PrintableReport = ({ report }: { report: ResearchReport }) => {
         <div className="mt-[3mm] font-mono text-[8.5pt] uppercase tracking-[0.14em] text-black/55">
           Generated {generated}
         </div>
+        <ProvenanceKey className="mt-[2mm] normal-case tracking-[0.08em]" />
       </header>
 
       <Section index={nextIndex()} title="Novelty assessment">
@@ -73,7 +75,9 @@ export const PrintableReport = ({ report }: { report: ResearchReport }) => {
             style={{ borderLeft: `2.5mm solid ${accent}` }}
           >
             <div className="font-display text-[30pt] leading-none" style={{ color: accent }}>
-              {Math.round(report.score)}
+              <ProvenanceMark provenance={report.scoreProvenance} showAssumption={false}>
+                {Math.round(report.score)}
+              </ProvenanceMark>
             </div>
             <div className="mt-[1mm] font-mono text-[8pt] uppercase tracking-[0.14em] text-black/50">
               / 100 novelty
@@ -94,19 +98,37 @@ export const PrintableReport = ({ report }: { report: ResearchReport }) => {
                 <dt className="font-mono text-[8pt] uppercase tracking-[0.14em] text-black/50">
                   Priors indexed
                 </dt>
-                <dd className="font-display text-[14pt]">{report.papers.length}</dd>
+                <dd className="font-display text-[14pt]">
+                  <ProvenanceMark
+                    provenance={{ kind: "sourced" }}
+                    showAssumption={false}
+                  >
+                    {report.papers.length}
+                  </ProvenanceMark>
+                </dd>
               </div>
               <div>
                 <dt className="font-mono text-[8pt] uppercase tracking-[0.14em] text-black/50">
                   Literature overlap
                 </dt>
-                <dd className="font-display text-[14pt]">{(1 - report.score / 100).toFixed(2)}</dd>
+                <dd className="font-display text-[14pt]">
+                  <ProvenanceMark provenance={report.scoreProvenance} showAssumption={false}>
+                    {(1 - report.score / 100).toFixed(2)}
+                  </ProvenanceMark>
+                </dd>
               </div>
               <div>
                 <dt className="font-mono text-[8pt] uppercase tracking-[0.14em] text-black/50">
                   Protocol length
                 </dt>
-                <dd className="font-display text-[14pt]">{protocolDuration(report.protocol)}</dd>
+                <dd className="font-display text-[14pt]">
+                  <ProvenanceMark
+                    provenance={estimated("Sum of step durations, themselves estimates unless cited.")}
+                    showAssumption={false}
+                  >
+                    {protocolDuration(report.protocol)}
+                  </ProvenanceMark>
+                </dd>
               </div>
             </dl>
           </div>
@@ -120,6 +142,9 @@ export const PrintableReport = ({ report }: { report: ResearchReport }) => {
             Recommended next step
           </div>
           <p className="mt-[1.5mm] text-[10.5pt] leading-[1.5]">{verdict.recommendation}</p>
+          {report.scoreProvenance?.assumption && (
+            <p className="prov-assump mt-[1.5mm]">{report.scoreProvenance.assumption}</p>
+          )}
         </div>
       </Section>
 
@@ -161,14 +186,29 @@ export const PrintableReport = ({ report }: { report: ResearchReport }) => {
                     {step.title}
                   </h3>
                   <span className="shrink-0 font-mono text-[8.5pt] uppercase tracking-[0.12em] text-black/55">
-                    {step.duration}
+                    <ProvenanceMark provenance={step.durationProvenance}>
+                      {step.duration}
+                    </ProvenanceMark>
                   </span>
                 </div>
 
                 <p className="mt-[1.5mm] text-[10.5pt] leading-[1.5]">{step.detail}</p>
 
+                {step.quantities.length > 0 && (
+                  <ul className="mt-[1.5mm] space-y-[0.5mm] text-[9.5pt] text-black/70">
+                    {step.quantities.map((quantity) => (
+                      <li key={`${quantity.label}-${quantity.value}`}>
+                        <ProvenanceMark provenance={quantity.provenance}>
+                          {quantity.label} {quantity.value}
+                        </ProvenanceMark>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
                 <div className="mt-[2mm] font-mono text-[8pt] uppercase tracking-[0.12em] text-black/55">
-                  Technique · {step.technique}
+                  Technique · {step.technique} · confidence {step.confidence}
+                  {step.confidenceReason ? ` — ${step.confidenceReason}` : ""}
                 </div>
 
                 <div className="mt-[2.5mm] flex items-center gap-[2mm] font-mono text-[8pt] uppercase tracking-[0.12em] text-black/40">
@@ -177,6 +217,29 @@ export const PrintableReport = ({ report }: { report: ResearchReport }) => {
                   <span className="ml-[4mm] inline-block w-[45mm] border-b border-dotted border-black/40" />
                   Date / initials
                 </div>
+              </li>
+            ))}
+          </ol>
+        </Section>
+      )}
+
+      {report.failures.length > 0 && (
+        <Section index={nextIndex()} title="How this could fail">
+          <ol className="mt-[3mm]">
+            {report.failures.map((failure, i) => (
+              <li
+                key={`${failure.mode}-${i}`}
+                className="break-inside-avoid border-b border-dashed border-black/20 py-[2.5mm] last:border-b-0"
+              >
+                <div className="font-display text-[12pt] leading-tight">{failure.mode}</div>
+                <div className="mt-[1mm] font-mono text-[8pt] uppercase tracking-[0.12em] text-black/55">
+                  Threatens · {failure.step}
+                </div>
+                <p className="mt-[1mm] text-[10.5pt] leading-[1.5]">
+                  {failure.mitigation === "no mitigation identified"
+                    ? "no mitigation identified"
+                    : failure.mitigation}
+                </p>
               </li>
             ))}
           </ol>
@@ -195,31 +258,34 @@ export const PrintableReport = ({ report }: { report: ResearchReport }) => {
               </tr>
             </thead>
             <tbody>
-              {report.budget.map((item, i) => {
-                const link = resolveSupplierLink(item.item, item.supplier);
-                return (
+              {report.budget.map((item, i) => (
                   <tr key={`${item.item}-${i}`} className="break-inside-avoid border-b border-black/12">
                     <td className="py-[1.8mm] pr-[3mm] align-top">
                       {item.item}
-                      {link && (
+                      {item.provenance.kind === "sourced" && item.provenance.url && (
                         <a
-                          href={link.url}
+                          href={item.provenance.url}
                           className="mt-[0.5mm] block font-mono text-[7.5pt] text-black/50 no-underline"
                         >
-                          {link.isDirect ? "catalogue" : "search"} · {link.host}
+                          sourced · {item.provenance.url}
                         </a>
                       )}
                     </td>
-                    <td className="py-[1.8mm] pr-[3mm] align-top text-black/70">{item.supplier}</td>
+                    <td className="py-[1.8mm] pr-[3mm] align-top text-black/70">
+                      <ProvenanceMark provenance={item.provenance} showAssumption={false}>
+                        {item.supplier}
+                      </ProvenanceMark>
+                    </td>
                     <td className="py-[1.8mm] pr-[3mm] align-top font-mono text-[8.5pt] uppercase tracking-[0.1em] text-black/55">
                       {item.cat}
                     </td>
                     <td className="py-[1.8mm] text-right align-top font-mono tabular-nums">
-                      {reportMoney(report, item.cost)}
+                      <ProvenanceMark provenance={item.provenance}>
+                        {reportMoney(report, item.cost)}
+                      </ProvenanceMark>
                     </td>
                   </tr>
-                );
-              })}
+              ))}
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-black">

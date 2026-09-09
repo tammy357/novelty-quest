@@ -1,7 +1,14 @@
 import { convertFromBase, currencyLabel, formatMoney, type RateTable } from "@/lib/currency";
 import { getNoveltyVerdict } from "@/lib/novelty";
-import { resolveSupplierLink } from "@/lib/suppliers";
-import type { BudgetItem, EvidencePaper, ProtocolStep, TimelineTask } from "@/types/research";
+import { estimated } from "@/lib/provenance";
+import type {
+  BudgetItem,
+  EvidencePaper,
+  FailureMode,
+  ProtocolStep,
+  Provenance,
+  TimelineTask,
+} from "@/types/research";
 
 export interface ResearchReport {
   hypothesis: string;
@@ -9,8 +16,10 @@ export interface ResearchReport {
   generatedAt: Date;
   score: number;
   rationale?: string;
+  scoreProvenance: Provenance;
   papers: EvidencePaper[];
   protocol: ProtocolStep[];
+  failures: FailureMode[];
   budget: BudgetItem[];
   timeline: TimelineTask[];
   currency: string;
@@ -76,6 +85,17 @@ function durationToHours(duration: string | undefined): number {
   return value;
 }
 
+function factMark(provenance: Provenance | undefined): string {
+  return provenance?.kind === "sourced" ? "†" : "*";
+}
+
+function factLine(label: string, value: string, provenance?: Provenance): string {
+  const assumption =
+    provenance?.kind === "estimated" && provenance.assumption ? ` — ${provenance.assumption}` : "";
+  const source = provenance?.kind === "sourced" && provenance.url ? ` (${provenance.url})` : "";
+  return `- **${label}:** ${value}${factMark(provenance)}${source}${assumption}`;
+}
+
 function formatDate(date: Date): string {
   return new Intl.DateTimeFormat("en-GB", {
     day: "2-digit",
@@ -124,9 +144,19 @@ export function toMarkdown(report: ResearchReport): string {
 
   lines.push("## 1. Novelty assessment");
   lines.push("");
-  lines.push(`- **Novelty score:** ${Math.round(report.score)} / 100 — ${verdict.label}`);
-  lines.push(`- **Prior works indexed:** ${report.papers.length}`);
-  lines.push(`- **Literature overlap:** ${(1 - report.score / 100).toFixed(2)}`);
+  lines.push("† sourced from retrieved literature · * estimate (assumption follows the value)");
+  lines.push("");
+  lines.push(
+    factLine(
+      "Novelty score",
+      `${Math.round(report.score)} / 100 — ${verdict.label}`,
+      report.scoreProvenance ?? estimated(),
+    ),
+  );
+  lines.push(factLine("Prior works indexed", String(report.papers.length), { kind: "sourced" }));
+  lines.push(
+    factLine("Literature overlap", (1 - report.score / 100).toFixed(2), report.scoreProvenance ?? estimated()),
+  );
   lines.push("");
   lines.push(verdict.description);
   if (report.rationale) {
@@ -156,10 +186,25 @@ export function toMarkdown(report: ResearchReport): string {
       lines.push("");
       lines.push(step.detail);
       lines.push("");
-      lines.push(`- Duration: ${step.duration}`);
-      lines.push(`- Technique: ${step.technique}`);
+      lines.push(factLine("Duration", step.duration, step.durationProvenance));
+      lines.push(`- **Technique:** ${step.technique}`);
+      lines.push(`- **Confidence:** ${step.confidence} — ${step.confidenceReason}`);
+      for (const quantity of step.quantities) {
+        lines.push(factLine(quantity.label, quantity.value, quantity.provenance));
+      }
       lines.push("");
     });
+  }
+
+  if (report.failures.length > 0) {
+    lines.push("## How this could fail");
+    lines.push("");
+    report.failures.forEach((failure, i) => {
+      lines.push(`${i + 1}. **${failure.mode}**`);
+      lines.push(`   - Threatens: ${failure.step}`);
+      lines.push(`   - Mitigation: ${failure.mitigation}`);
+    });
+    lines.push("");
   }
 
   if (report.budget.length > 0) {
@@ -167,13 +212,15 @@ export function toMarkdown(report: ResearchReport): string {
     lines.push("");
     lines.push(`Total: **${reportMoney(report, total)}** (${currencyLabel(report.currency)})`);
     lines.push("");
-    lines.push(`| Item | Supplier | Category | Cost | Source |`);
+    lines.push(`| Item | Supplier | Category | Cost | Provenance |`);
     lines.push(`| --- | --- | --- | ---: | --- |`);
     for (const item of report.budget) {
-      const link = resolveSupplierLink(item.item, item.supplier);
-      const source = link ? `[${link.host}](${link.url})` : "internal";
+      const provenance =
+        item.provenance.kind === "sourced" && item.provenance.url
+          ? `sourced ${item.provenance.url}`
+          : `estimated — ${item.provenance.assumption ?? "model estimate"}`;
       lines.push(
-        `| ${item.item} | ${item.supplier} | ${item.cat} | ${reportMoney(report, item.cost)} | ${source} |`,
+        `| ${item.item} | ${item.supplier} | ${item.cat} | ${reportMoney(report, item.cost)}${factMark(item.provenance)} | ${provenance} |`,
       );
     }
     lines.push("");
@@ -227,15 +274,15 @@ export function toBudgetCsv(report: ResearchReport): string {
   };
 
   const rows = [
-    ["Item", "Supplier", "Category", `Cost (${report.currency})`, "Source"].join(","),
+    ["Item", "Supplier", "Category", `Cost (${report.currency})`, "Provenance", "Assumption or source"].join(","),
     ...report.budget.map((item) => {
-      const link = resolveSupplierLink(item.item, item.supplier);
       return [
         escape(item.item),
         escape(item.supplier),
         escape(item.cat),
         Math.round(convertFromBase(item.cost, report.currency, report.rateTable)),
-        escape(link?.url ?? ""),
+        item.provenance.kind,
+        escape(item.provenance.url ?? item.provenance.assumption ?? ""),
       ].join(",");
     }),
     ["Total", "", "", Math.round(convertFromBase(budgetTotal(report.budget), report.currency, report.rateTable)), ""].join(","),
@@ -257,9 +304,11 @@ export function toJson(report: ResearchReport): string {
         label: verdict.label,
         recommendation: verdict.recommendation,
         priorsIndexed: report.papers.length,
+        provenance: report.scoreProvenance,
       },
       evidence: report.papers,
       protocol: report.protocol,
+      failures: report.failures,
       budget: {
         currency: report.currency,
         baseCurrency: report.rateTable.base,
@@ -270,7 +319,6 @@ export function toJson(report: ResearchReport): string {
         items: report.budget.map((item) => ({
           ...item,
           convertedCost: convertFromBase(item.cost, report.currency, report.rateTable),
-          sourceUrl: resolveSupplierLink(item.item, item.supplier)?.url ?? null,
         })),
       },
       timeline: report.timeline,

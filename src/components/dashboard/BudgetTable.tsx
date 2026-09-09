@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/select";
 import { CURRENCIES } from "@/lib/currency";
 import { budgetTotal } from "@/lib/report";
-import { resolveSupplierLink } from "@/lib/suppliers";
+import { ProvenanceMark } from "@/components/dashboard/ProvenanceMark";
 import type { UseCurrencyResult } from "@/hooks/use-currency";
 import type { BudgetItem } from "@/types/research";
 
@@ -76,9 +76,7 @@ export const BudgetTable = ({ items = [], isLoading, money }: BudgetTableProps) 
 
         <div className="space-y-3">
           {items.length > 0 ? (
-            items.map((item, idx) => {
-              const link = resolveSupplierLink(item.item, item.supplier);
-              return (
+            items.map((item, idx) => (
                 <div
                   key={`${item.item}-${idx}`}
                   className="group flex items-start justify-between gap-3 p-3 rounded-sm border border-border bg-card/50 hover:border-primary/30 transition-colors"
@@ -86,30 +84,35 @@ export const BudgetTable = ({ items = [], isLoading, money }: BudgetTableProps) 
                   <div className="min-w-0">
                     <div className="font-display text-sm text-ink">{item.item}</div>
                     <div className="font-mono text-[9px] text-muted-foreground uppercase tracking-tight">
-                      {item.supplier} · {item.cat}
+                      <ProvenanceMark provenance={item.provenance} showAssumption={false}>
+                        {item.supplier}
+                      </ProvenanceMark>
+                      {" · "}
+                      {item.cat}
                     </div>
-                    {link ? (
+                    {item.provenance?.kind === "sourced" && item.provenance.url ? (
                       <a
-                        href={link.url}
+                        href={item.provenance.url}
                         target="_blank"
                         rel="noreferrer"
                         className="mt-1.5 inline-flex items-center gap-1 font-mono text-[9px] uppercase tracking-wider text-primary hover:underline"
                       >
-                        {link.isDirect ? `Open on ${link.host}` : `Search ${item.supplier}`}
+                        Sourced document
                         <ExternalLink className="h-2.5 w-2.5" />
                       </a>
                     ) : (
-                      <div className="mt-1.5 font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
-                        Internal cost · no catalogue
+                      <div className="mt-1.5 text-[11px] italic text-ink-soft">
+                        {item.provenance?.assumption ?? "Model estimate; not a quotation."}
                       </div>
                     )}
                   </div>
                   <div className="shrink-0 font-mono text-sm text-ink tabular-nums">
-                    {money.format(item.cost)}
+                    <ProvenanceMark provenance={item.provenance} showAssumption={false}>
+                      {money.format(item.cost)}
+                    </ProvenanceMark>
                   </div>
                 </div>
-              );
-            })
+            ))
           ) : (
             <div className="py-12 text-center border border-dashed border-border rounded-sm">
               <p className="font-mono text-[10px] text-muted-foreground uppercase tracking-wider">

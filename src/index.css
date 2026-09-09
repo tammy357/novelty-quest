@@ -150,6 +150,30 @@
       hsl(var(--ink) / 0.04) 4px
     );
   }
+
+  .prov-key {
+    @apply font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground;
+  }
+
+  .prov-est {
+    text-decoration-line: underline;
+    text-decoration-style: solid;
+    text-decoration-thickness: 0.5px;
+    text-underline-offset: 0.18em;
+  }
+
+  .prov-mark {
+    font-family: var(--font-mono);
+    font-size: 0.65em;
+    line-height: 0;
+    margin-left: 0.12em;
+    text-decoration: none;
+    vertical-align: super;
+  }
+
+  .prov-assump {
+    @apply text-[11px] italic text-ink-soft;
+  }
 }
 
 /* Print / "Save as PDF" — the dashboard chrome is replaced by the standalone
@@ -180,6 +204,17 @@
   .research-report a {
     color: inherit;
     text-decoration: none;
+  }
+
+  .research-report .prov-mark {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .research-report .prov-est {
+    text-decoration-line: underline;
+    text-decoration-thickness: 0.4pt;
+    text-underline-offset: 0.18em;
   }
 
   .research-report h1,

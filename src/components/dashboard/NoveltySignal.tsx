@@ -1,6 +1,9 @@
 import { AlertTriangle, BookOpen, Network, TrendingUp } from "lucide-react";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { getNoveltyVerdict } from "@/lib/novelty";
+import { ProvenanceKey, ProvenanceMark } from "@/components/dashboard/ProvenanceMark";
+import { estimated } from "@/lib/provenance";
 
 export type EvidencePaper = {
   title: string;
@@ -63,6 +66,7 @@ export const NoveltySignal = ({ score, papers, hypothesis, rationale }: NoveltyS
             Methodology ↗
           </button>
         </header>
+        {!isIdle && <ProvenanceKey className="mb-4" />}
 
         <div className="grid grid-cols-12 gap-6">
           {/* Big signal */}
@@ -126,9 +130,36 @@ export const NoveltySignal = ({ score, papers, hypothesis, rationale }: NoveltyS
             </p>
 
             <div className="grid grid-cols-3 gap-3 mt-auto pt-4 border-t border-dashed border-border">
-              <Stat icon={BookOpen} label="Priors" value={String(papers.length)} sub="indexed" />
-              <Stat icon={Network} label="Overlap" value={overlap} sub="prior art" />
-              <Stat icon={TrendingUp} label="Novelty" value={`${Math.round(clampedScore)}`} sub="/ 100" />
+              <Stat
+                icon={BookOpen}
+                label="Priors"
+                value={
+                  <ProvenanceMark provenance={{ kind: "sourced" }} showAssumption={false}>
+                    {String(papers.length)}
+                  </ProvenanceMark>
+                }
+                sub="indexed"
+              />
+              <Stat
+                icon={Network}
+                label="Overlap"
+                value={
+                  <ProvenanceMark provenance={estimated()} showAssumption={false}>
+                    {overlap}
+                  </ProvenanceMark>
+                }
+                sub="prior art"
+              />
+              <Stat
+                icon={TrendingUp}
+                label="Novelty"
+                value={
+                  <ProvenanceMark provenance={estimated()} showAssumption={false}>
+                    {`${Math.round(clampedScore)}`}
+                  </ProvenanceMark>
+                }
+                sub="/ 100"
+              />
             </div>
 
             {!isIdle && (
@@ -166,7 +197,17 @@ export const NoveltySignal = ({ score, papers, hypothesis, rationale }: NoveltyS
   );
 };
 
-const Stat = ({ icon: Icon, label, value, sub }: { icon: typeof BookOpen; label: string; value: string; sub: string }) => (
+const Stat = ({
+  icon: Icon,
+  label,
+  value,
+  sub,
+}: {
+  icon: typeof BookOpen;
+  label: string;
+  value: ReactNode;
+  sub: string;
+}) => (
   <div>
     <div className="flex items-center gap-1.5 mb-1">
       <Icon className="h-3 w-3 text-muted-foreground" />
