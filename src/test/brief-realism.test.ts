@@ -133,7 +133,9 @@ describe("catalogue resolution", () => {
     expect(supplierFromCatalogueUrl("https://www.sigmaaldrich.com/GB/en/product/sigma/t9531")).toBe(
       "Sigma-Aldrich",
     );
-    expect(extractCatalogueNumber("Trehalose Catalog Number T9531 anhydrous")).toBe("T9531");
+    expect(extractCatalogueNumber("https://www.sigmaaldrich.com/US/en/product/sigma/h3274 Hygromycin B")).toBe(
+      "H3274",
+    );
   });
 
   it("accepts a catalogue hit only from a known supplier host that mentions the item", () => {
@@ -158,6 +160,26 @@ describe("catalogue resolution", () => {
       { item: "Tips", supplier: "supplier not resolved", cat: "Consumables", cost: 40, provenance: estimated() },
     ];
     expect(pickCatalogueTarget(budget)?.item).toBe("Cas9");
+  });
+
+  it("skips greenhouse access when choosing a catalogue target", () => {
+    const budget: BudgetItem[] = [
+      {
+        item: "Greenhouse space and irrigation system",
+        supplier: "supplier not resolved",
+        cat: "Infrastructure",
+        cost: 500,
+        provenance: estimated(),
+      },
+      {
+        item: "Hygromycin B",
+        supplier: "supplier not resolved",
+        cat: "Reagents",
+        cost: 30,
+        provenance: estimated(),
+      },
+    ];
+    expect(pickCatalogueTarget(budget)?.item).toBe("Hygromycin B");
   });
 
   it("adds protocol quantities the budget omitted", () => {

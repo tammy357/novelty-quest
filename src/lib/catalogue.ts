@@ -17,6 +17,8 @@ export interface CatalogueMatch {
 
 const HOST_SUPPLIER: Array<{ host: string; supplier: string }> = [
   { host: "sigmaaldrich.com", supplier: "Sigma-Aldrich" },
+  { host: "milliporesigma.com", supplier: "Sigma-Aldrich" },
+  { host: "merckmillipore.com", supplier: "Millipore" },
   { host: "thermofisher.com", supplier: "Thermo Fisher Scientific" },
   { host: "fishersci.co.uk", supplier: "Fisher Scientific" },
   { host: "fishersci.com", supplier: "Fisher Scientific" },
@@ -38,7 +40,10 @@ const HOST_SUPPLIER: Array<{ host: string; supplier: string }> = [
 const CATALOGUE_NUMBER =
   /(?:cat(?:alogue|alog)?(?:ue)?(?:\s*(?:no\.?|number|#))?|sku|product\s*(?:no\.?|number|#)|item\s*(?:no\.?|#))\s*[:.#]?\s*([A-Z0-9][A-Z0-9./-]{2,})/i;
 
-const SKIP_TARGET = /labor|technician|salary|overhead|access fee|core facility|instrument time/i;
+const SKIP_TARGET =
+  /labor|technician|salary|overhead|access fee|core facility|instrument time|greenhouse|growth chamber|field plot|irrigation|infrastructure|facility|space\b|tools|equipment|chamber|plot setup/i;
+
+const REAGENTISH = /reagent|chemical|kit|vector|molecular|consumable|antibiotic|oligo|primer|enzyme|media|medium/i;
 
 function hostname(url: string): string {
   try {
@@ -56,13 +61,23 @@ export function supplierFromCatalogueUrl(url: string): string | null {
 
 export function extractCatalogueNumber(text: string): string | undefined {
   const match = CATALOGUE_NUMBER.exec(text);
-  if (!match) return undefined;
-  const value = match[1].replace(/[.,;]+$/, "");
-  if (value.length < 3) return undefined;
-  return value;
+  if (match) {
+    const value = match[1].replace(/[.,;]+$/, "");
+    if (value.length >= 3) return value;
+  }
+  const fromUrl =
+    text.match(/\/product\/(?:sigma|mm|roche)\/([a-z0-9-]+)/i) ||
+    text.match(/\/catalog\/product\/([a-z0-9-]+)/i) ||
+    text.match(/\/en-gb\/products\/([a-z0-9-]+)/i);
+  return fromUrl ? fromUrl[1].toUpperCase() : undefined;
 }
 
 export function pickCatalogueTarget(budget: BudgetItem[]): BudgetItem | null {
+  return pickCatalogueTargets(budget)[0] ?? null;
+}
+
+/** Highest-cost buyable reagents first; skip labour, rooms, and field/greenhouse access. */
+export function pickCatalogueTargets(budget: BudgetItem[], limit = 3): BudgetItem[] {
   const candidates = budget.filter(
     (item) =>
       !isInternalCostCentre(item.supplier) &&
@@ -70,12 +85,13 @@ export function pickCatalogueTarget(budget: BudgetItem[]): BudgetItem | null {
       !SKIP_TARGET.test(item.cat) &&
       item.cost > 0,
   );
-  if (candidates.length === 0) return null;
-  return candidates.reduce((best, item) => (item.cost > best.cost ? item : best));
+  const reagents = candidates.filter((item) => REAGENTISH.test(item.item) || REAGENTISH.test(item.cat));
+  const pool = reagents.length > 0 ? reagents : candidates;
+  return [...pool].sort((a, b) => b.cost - a.cost).slice(0, limit);
 }
 
 export function catalogueSearchQuery(itemName: string): string {
-  return `${itemName} catalogue number product Sigma-Aldrich OR Thermo Fisher OR Merck OR NEB`;
+  return `${itemName} site:sigmaaldrich.com OR site:thermofisher.com OR site:neb.com`;
 }
 
 /**
@@ -92,7 +108,7 @@ export function matchCatalogueHit(hits: CatalogueHit[], itemName: string): Catal
     if (!mentionsItem) continue;
     return {
       supplier,
-      catalogueNumber: extractCatalogueNumber(`${hit.title} ${hit.content}`),
+      catalogueNumber: extractCatalogueNumber(`${hit.url} ${hit.title} ${hit.content}`),
       url: hit.url,
     };
   }

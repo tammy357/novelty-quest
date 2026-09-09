@@ -10,7 +10,7 @@ import {
   catalogueSearchQuery,
   fillImpliedBudgetItems,
   matchCatalogueHit,
-  pickCatalogueTarget,
+  pickCatalogueTargets,
 } from "../src/lib/catalogue";
 import { detectGovernance } from "../src/lib/governance";
 import {
@@ -168,19 +168,24 @@ async function resolveHighestCostCatalogue(
   apiKey: string,
   allowedUrls: Set<string>,
 ): Promise<BudgetItem[]> {
-  const target = pickCatalogueTarget(budget);
-  if (!target) return budget;
+  const targets = pickCatalogueTargets(budget, 6);
+  let current = budget;
 
-  try {
-    const hits = await searchTavily(catalogueSearchQuery(target.item), apiKey, 5);
-    const match = matchCatalogueHit(hits, target.item);
-    if (!match) return budget;
-    allowedUrls.add(match.url);
-    const resolved = applyCatalogueMatch(target, match);
-    return budget.map((item) => (item === target ? resolved : item));
-  } catch {
-    return budget;
+  for (const target of targets) {
+    try {
+      const hits = await searchTavily(catalogueSearchQuery(target.item), apiKey, 5);
+      const match = matchCatalogueHit(hits, target.item);
+      if (!match) continue;
+      allowedUrls.add(match.url);
+      const resolved = applyCatalogueMatch(target, match);
+      current = current.map((item) => (item === target ? resolved : item));
+      return current;
+    } catch {
+      continue;
+    }
   }
+
+  return current;
 }
 
 async function searchTavily(query: string, apiKey: string, maxResults = 8): Promise<EvidenceHit[]> {
