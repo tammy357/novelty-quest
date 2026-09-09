@@ -1,10 +1,22 @@
 # Novelty Quest
 
-Novelty Quest is an AI-assisted research workbench that helps you:
-- submit a scientific hypothesis
-- retrieve supporting literature evidence
-- score novelty
-- generate an experimental protocol, budget, and timeline
+Novelty Quest is an AI-assisted research workbench. Pose a scientific hypothesis in one box; a single run retrieves literature, scores novelty, and drafts a protocol, budget, and roadmap a lab can review.
+
+## How the workbench works
+
+One inquiry fills the brief. The OsNAC2 / dCas9-p300 example below is a live run.
+
+**Novelty and evidence.** A three-state prior-art label (not found / similar work exists / exact match) plus literature overlap. Exact match is gated on a per-paper yes for the same intervention, system, and endpoint. Unindexed web sources are excluded from that score.
+
+![Novelty signal with per-paper verdicts](docs/screenshots/novelty-and-evidence.png)
+
+**Protocol and budget.** Numbered lab steps with confidence, an unnumbered step 0 when transgenic or field-release work is detected, and a budget whose supplier, catalogue number, price, and lead time are marked SOURCED or ESTIMATED independently.
+
+![Experimental protocol with governance step 0 and per-field budget](docs/screenshots/protocol-and-budget.png)
+
+**Roadmap.** Calendar time is derived from step durations plus reagent lead. If a catalogue page yields a ship date, that item drives the lead; otherwise the one-week assumption is marked ESTIMATED.
+
+![Execution roadmap derived from protocol durations](docs/screenshots/execution-roadmap.png)
 
 ## Run Locally
 
