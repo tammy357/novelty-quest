@@ -2,6 +2,7 @@ import { AlertTriangle, BookOpen, Network } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { getNoveltyVerdict } from "@/lib/novelty";
+import { buildNoveltyRationale, registryByline, tagSummary } from "@/lib/novelty-verdict";
 import { ProvenanceKey, ProvenanceMark } from "@/components/dashboard/ProvenanceMark";
 import { sourceTierLabel } from "@/lib/source-tier";
 import type { EvidencePaper, NoveltyLabel, Provenance } from "@/types/research";
@@ -35,6 +36,7 @@ type NoveltySignalProps = {
   noveltyRule?: string;
   overlap: number;
   papers: EvidencePaper[];
+  methodBackground?: EvidencePaper[];
   hypothesis?: string;
   rationale?: string;
   scoreProvenance?: Provenance;
@@ -45,6 +47,7 @@ export const NoveltySignal = ({
   noveltyRule,
   overlap,
   papers,
+  methodBackground = [],
   hypothesis,
   rationale,
   scoreProvenance,
@@ -116,19 +119,19 @@ export const NoveltySignal = ({
               {hypothesis ? `“${hypothesis}”` : "Pose a hypothesis to score its novelty."}
             </p>
             <p className="text-sm text-ink-soft mb-5">
-              {isIdle ? "No inquiry has been run yet." : rationale || verdict.description}
+              {isIdle ? "No inquiry has been run yet." : rationale || buildNoveltyRationale(papers)}
             </p>
 
             <div className="grid grid-cols-2 gap-3 mt-auto pt-4 border-t border-dashed border-border">
               <Stat
                 icon={BookOpen}
-                label="Priors"
+                label="Prior works indexed"
                 value={
                   <ProvenanceMark provenance={{ kind: "sourced" }} showAssumption={false}>
                     {String(papers.length)}
                   </ProvenanceMark>
                 }
-                sub="indexed"
+                sub="peer-reviewed + preprint, deduplicated"
               />
               <Stat
                 icon={Network}
@@ -162,42 +165,55 @@ export const NoveltySignal = ({
             <div className="mt-4">
               <div className="lab-label mb-2">Evidence · sorted by source tier</div>
               {papers.length === 0 ? (
-                <p className="text-xs text-ink-soft">No Tavily evidence returned yet.</p>
+                <p className="text-xs text-ink-soft">No indexed evidence returned yet.</p>
               ) : (
-                <ul className="space-y-2 text-sm">
-                  {papers.map((paper) => (
-                    <li key={`${paper.title}-${paper.url}`} className="text-ink-soft">
-                      <a
-                        href={paper.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="underline decoration-dotted underline-offset-2 hover:text-ink"
-                      >
-                        {paper.title}
-                      </a>
-                      <span className="ml-2 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                        {sourceTierLabel(paper.tier)}
-                      </span>
-                      {paper.priorVerdict && (
-                        <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground">
-                          {paper.priorVerdict === "exact"
-                            ? "same intervention, system, and endpoint — yes"
-                            : paper.priorVerdict === "partial"
-                              ? `intervention ${paper.sameIntervention ? "yes" : "no"} · system ${paper.sameSystem ? "yes" : "no"} · endpoint ${paper.sameEndpoint ? "yes" : "no"}`
-                              : "same intervention, system, and endpoint — no"}
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                <EvidenceList papers={papers} />
               )}
             </div>
+
+            {methodBackground.length > 0 && (
+              <div className="mt-4">
+                <div className="lab-label mb-1">Method background</div>
+                <p className="mb-2 font-mono text-[10px] text-muted-foreground">
+                  Not indexed literature · excluded from the count and the overlap score
+                </p>
+                <EvidenceList papers={methodBackground} />
+              </div>
+            )}
           </div>
         </div>
       </div>
     </section>
   );
 };
+
+const EvidenceList = ({ papers }: { papers: EvidencePaper[] }) => (
+  <ul className="space-y-2 text-sm">
+    {papers.map((paper) => {
+      const byline = registryByline(paper);
+      const tags = tagSummary(paper);
+      return (
+        <li key={`${paper.title}-${paper.url}`} className="text-ink-soft">
+          <a
+            href={paper.url}
+            target="_blank"
+            rel="noreferrer"
+            className="underline decoration-dotted underline-offset-2 hover:text-ink"
+          >
+            {paper.title}
+          </a>
+          <span className="ml-2 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+            {sourceTierLabel(paper.tier)}
+          </span>
+          {byline && (
+            <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground">{byline}</span>
+          )}
+          {tags && <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground">{tags}</span>}
+        </li>
+      );
+    })}
+  </ul>
+);
 
 const Stat = ({
   icon: Icon,

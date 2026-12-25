@@ -40,7 +40,7 @@ quantities: reagent concentrations used in that step (may be empty).
 failures: 3 to 5 failure modes intrinsic to the hypothesis's hardest claim, not generic lab risks (not "contamination" or "pipette error"). Each: the failure, which protocol step it threatens (use that step's title), and the mitigation or exactly "no mitigation identified". Example flavour for a blood CRP electrode: fouling by whole blood; endogenous CRP above the spike range; antibody batch variability.
 
 {
-  "novelty": {"score": 72, "directPriors": 1, "rationale": "What exists vs what this claim still tests."},
+  "novelty": {"score": 72, "directPriors": 1},
   "protocol": [
     {"title": "specific prep step", "detail": "...", "duration": "3 days", "durationProvenance": {"kind": "estimated", "assumption": "typical prep"}, "technique": "...", "confidence": "high", "confidenceReason": "routine published technique", "quantities": []},
     {"title": "specific intervention step", "detail": "...", "duration": "1 week", "durationProvenance": {"kind": "estimated", "assumption": "typical treatment window"}, "technique": "...", "confidence": "medium", "confidenceReason": "adapted from related methods", "quantities": []},

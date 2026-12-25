@@ -17,11 +17,13 @@ export function isPartialPrior(verdict: PaperPriorVerdict): boolean {
   return !isExactPrior(verdict) && (verdict.sameIntervention || verdict.sameSystem || verdict.sameEndpoint);
 }
 
+export const MAX_JUDGED = 8;
+
 export function buildPriorVerdictPrompt(
   hypothesis: string,
   papers: Array<{ title: string; url: string; snippet: string }>,
 ): string {
-  const listed = papers.slice(0, 5).map((paper, i) => ({
+  const listed = papers.slice(0, MAX_JUDGED).map((paper, i) => ({
     n: i + 1,
     title: paper.title,
     url: paper.url,
@@ -79,7 +81,6 @@ export function attachVerdicts(papers: EvidencePaper[], verdicts: PaperPriorVerd
       sameSystem: verdict.sameSystem,
       sameEndpoint: verdict.sameEndpoint,
       priorVerdict: exact ? "exact" : partial ? "partial" : "no",
-      priorReason: verdict.reason,
     };
   });
 }

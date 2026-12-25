@@ -4,43 +4,35 @@ export type NoveltyStatus = "red" | "amber" | "green";
 
 export interface NoveltyVerdict {
   status: NoveltyStatus;
-  label: string;
-  description: string;
+  /** Identical to the NoveltyLabel; the badge never rewords the verdict. */
+  label: NoveltyLabel;
   /** What the reader should do next given this verdict. */
   recommendation: string;
 }
 
-const VERDICTS: Record<NoveltyLabel, Omit<NoveltyVerdict, "status"> & { status: NoveltyStatus }> = {
-  "exact match": {
+const PRESENTATION: Record<NoveltyLabel, Omit<NoveltyVerdict, "label">> = {
+  "Prior art exists": {
     status: "red",
-    label: "Exact match",
-    description: "Retrieved literature already tests this intervention, system, and endpoint.",
     recommendation:
-      "Differentiate before committing resources: change the target variable, material system, or measurement regime, and state explicitly what the closest prior work did not test.",
+      "Differentiate before committing resources: change the target variable, material system, or measurement regime so the study no longer shares all three dimensions with the closest source.",
   },
-  "similar work exists": {
+  "Close prior art exists": {
     status: "amber",
-    label: "Similar work exists",
-    description: "Related studies exist; novelty may require tighter differentiation.",
     recommendation:
-      "Position the study against the two or three closest papers below and sharpen the novel claim into a single falsifiable statement before starting work.",
+      "Position the study against the closest sources below and sharpen the claim around the dimension they do not share.",
   },
-  "not found": {
-    status: "green",
-    label: "Not found",
-    description: "No close prior test of this claim in the retrieved set.",
+  "Adjacent work exists": {
+    status: "amber",
     recommendation:
-      "Proceed. Pre-register the protocol, confirm the absence of prior art with a targeted database search, and secure reagent lead times early.",
+      "Use the adjacent sources below for methods and controls, and run a targeted database search for closer prior art before starting work.",
+  },
+  "No overlapping work retrieved": {
+    status: "green",
+    recommendation:
+      "Proceed. Pre-register the protocol, run a targeted database search for prior art, and secure reagent lead times early.",
   },
 };
 
 export function getNoveltyVerdict(label: NoveltyLabel): NoveltyVerdict {
-  return VERDICTS[label];
-}
-
-/** @deprecated Prefer getNoveltyVerdict with a three-state label. */
-export function getNoveltyStatusFromScore(score: number): NoveltyStatus {
-  if (score >= 70) return "green";
-  if (score >= 40) return "amber";
-  return "red";
+  return { label, ...PRESENTATION[label] };
 }

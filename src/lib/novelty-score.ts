@@ -1,5 +1,3 @@
-import type { NoveltyLabel } from "../types/research";
-
 export interface ScoredPaper {
   title: string;
   url?: string;
@@ -7,11 +5,6 @@ export interface ScoredPaper {
   /** Tavily relevance in [0, 1] when provided. */
   score?: number;
 }
-
-/** Overlap at or above this is treated as an exact prior test of the claim. */
-export const EXACT_MATCH_OVERLAP = 0.4;
-/** Overlap at or above this (but below exact) is similar work. */
-export const SIMILAR_WORK_OVERLAP = 0.3;
 
 const STOPWORDS = new Set([
   "the",
@@ -112,67 +105,6 @@ export function literatureNoveltyScore(hypothesis: string, papers: ScoredPaper[]
   if (!hypothesis.trim()) return 0;
   if (papers.length === 0) return 90;
   return clampScore(96 - literatureOverlap(hypothesis, papers) * 100);
-}
-
-/**
- * Three-state label. Exact match is gated on per-paper verification: at least
- * one paper must test the same intervention, system, and endpoint.
- */
-export function noveltyDecision(options: {
-  overlap: number;
-  exactPapers: number;
-  partialPapers?: number;
-}): { label: NoveltyLabel; rule: string } {
-  const overlap = Number.isFinite(options.overlap) ? options.overlap : 0;
-  const exactPapers = Math.max(0, options.exactPapers);
-  const partialPapers = Math.max(0, options.partialPapers ?? 0);
-
-  if (exactPapers >= 1 && overlap >= EXACT_MATCH_OVERLAP) {
-    return {
-      label: "exact match",
-      rule: "overlap ≥ 0.40 and ≥1 paper verified as the same intervention, system, and endpoint",
-    };
-  }
-  if (exactPapers >= 1) {
-    return {
-      label: "exact match",
-      rule: "≥1 paper verified as testing the same intervention, system, and endpoint",
-    };
-  }
-  if (overlap >= EXACT_MATCH_OVERLAP) {
-    return {
-      label: "similar work exists",
-      rule: "overlap ≥ 0.40 but no retrieved paper verified as the same intervention, system, and endpoint (exact match gated)",
-    };
-  }
-  if (overlap >= SIMILAR_WORK_OVERLAP && partialPapers >= 1) {
-    return {
-      label: "similar work exists",
-      rule: "overlap ≥ 0.30 or ≥1 paper shares intervention, system, or endpoint",
-    };
-  }
-  if (overlap >= SIMILAR_WORK_OVERLAP) {
-    return { label: "similar work exists", rule: "overlap ≥ 0.30" };
-  }
-  if (partialPapers >= 1) {
-    return {
-      label: "similar work exists",
-      rule: "≥1 paper shares intervention, system, or endpoint",
-    };
-  }
-  return { label: "not found", rule: "no verified exact paper and overlap < 0.30" };
-}
-
-/**
- * @deprecated Prefer noveltyDecision with per-paper verification counts.
- */
-export function noveltyLabel(overlap: number, directPriors = 0): NoveltyLabel {
-  const priors = Number.isFinite(directPriors) ? Math.max(0, directPriors) : 0;
-  return noveltyDecision({
-    overlap,
-    exactPapers: priors >= 2 ? priors : 0,
-    partialPapers: priors === 1 ? 1 : 0,
-  }).label;
 }
 
 /**

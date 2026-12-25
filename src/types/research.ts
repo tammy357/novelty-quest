@@ -12,19 +12,31 @@ export type StepConfidence = "high" | "medium" | "low";
 
 export type SourceTier = "peer-reviewed" | "preprint" | "repository" | "unindexed";
 
-export type NoveltyLabel = "not found" | "similar work exists" | "exact match";
+/** Derived only from the per-row intervention / system / endpoint tags. */
+export type NoveltyLabel =
+  | "Prior art exists"
+  | "Close prior art exists"
+  | "Adjacent work exists"
+  | "No overlapping work retrieved";
 
 export interface EvidencePaper {
+  /** Registry title when the registry resolved the row, otherwise the search-engine title. */
   title: string;
   url: string;
   /** Search-engine relevance in [0, 1], when known. */
   score?: number;
   tier: SourceTier;
+  doi?: string;
+  /** Surname of the first author, as returned by the registry. */
+  firstAuthor?: string;
+  /** Publication year, as returned by the registry. */
+  year?: number;
+  /** Preprint server that also hosts this work, e.g. "bioRxiv", after deduplication. */
+  alsoOn?: string;
   sameIntervention?: boolean;
   sameSystem?: boolean;
   sameEndpoint?: boolean;
   priorVerdict?: "exact" | "partial" | "no";
-  priorReason?: string;
 }
 
 export interface ProtocolQuantity {
@@ -110,9 +122,13 @@ export interface ResearchResponse {
   noveltyRule: string;
   /** Claim-to-literature closeness in [0, 1]. This is the only novelty number shown. */
   overlap: number;
-  rationale?: string;
+  /** Filled from a fixed template over the evidence tags; never model-written. */
+  rationale: string;
   scoreProvenance: Provenance;
+  /** Peer-reviewed and preprint rows only, deduplicated. These are the "prior works indexed". */
   papers: EvidencePaper[];
+  /** Unindexed web and repository rows: shown for methods, excluded from the count and the score. */
+  methodBackground: EvidencePaper[];
   protocol: ProtocolStep[];
   governance: GovernanceNotice | null;
   failures: FailureMode[];
