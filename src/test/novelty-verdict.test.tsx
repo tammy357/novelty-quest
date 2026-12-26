@@ -133,6 +133,24 @@ describe("registry metadata", () => {
     expect(extractDoi("https://www.nanotempertech.com/nanodsf/")).toBeUndefined();
   });
 
+  it("strips the version suffix under bioRxiv's newer DOI prefix", () => {
+    // Live search hit that defeated deduplication: the suffix stayed on the
+    // DOI, Crossref returned nothing, and the row kept no title or author to
+    // match its journal version against.
+    expect(
+      extractDoi("https://www.biorxiv.org/content/10.64898/2026.04.07.716910v3.full-text"),
+    ).toBe("10.64898/2026.04.07.716910");
+    expect(extractDoi("https://www.medrxiv.org/content/10.64898/2026.01.02.300001v1")).toBe(
+      "10.64898/2026.01.02.300001",
+    );
+  });
+
+  it("keeps a version that is part of the DOI itself", () => {
+    expect(extractDoi("https://doi.org/10.26434/chemrxiv.15011459/v1")).toBe(
+      "10.26434/chemrxiv.15011459/v1",
+    );
+  });
+
   it("reads first-author surname, year, and preprint links from a Crossref work", () => {
     const record = parseCrossrefWork({
       DOI: "10.1038/S41467-026-01234-5",

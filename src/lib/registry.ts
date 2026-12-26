@@ -22,7 +22,17 @@ export function normaliseDoi(raw: string): string {
     .replace(/^doi:/, "");
 }
 
-/** DOI embedded in a landing URL; bioRxiv/medRxiv version and format suffixes are stripped. */
+/**
+ * Preprint-server DOIs are dated: 10.1101/2025.06.01.657000 under bioRxiv's
+ * original prefix, and 10.64898/2026.04.07.716910 under the one it moved to.
+ * Matching the dated stem rather than a fixed prefix keeps both working, and
+ * leaves versioned DOIs whose version is part of the identifier (ChemRxiv's
+ * 10.26434/chemrxiv.15011459/v1) untouched.
+ */
+const DATED_PREPRINT_DOI = /^10\.\d{4,9}\/\d{4}\.\d{2}\.\d{2}\.\d+/;
+const LANDING_PAGE_SUFFIX = /[./](full|full-text|abstract|pdf|epdf|html|supplementary)$/i;
+
+/** DOI embedded in a landing URL; preprint version and format suffixes are stripped. */
 export function extractDoi(url: string): string | undefined {
   let decoded = url;
   try {
@@ -33,10 +43,13 @@ export function extractDoi(url: string): string | undefined {
   const match = decoded.match(/10\.\d{4,9}\/[^\s?#"<>]+/);
   if (!match) return undefined;
   let doi = match[0].replace(/[.,;)]+$/, "");
-  if (doi.startsWith("10.1101/")) {
-    doi = doi.match(/^10\.1101\/(\d{4}\.\d{2}\.\d{2}\.)?\d+/)?.[0] ?? doi;
+  const dated = doi.match(DATED_PREPRINT_DOI);
+  if (dated) {
+    doi = dated[0];
+  } else if (doi.startsWith("10.1101/")) {
+    doi = doi.match(/^10\.1101\/\d+/)?.[0] ?? doi;
   } else {
-    doi = doi.replace(/\/(full|abstract|pdf|epdf|html)$/i, "");
+    doi = doi.replace(LANDING_PAGE_SUFFIX, "");
   }
   return normaliseDoi(doi);
 }
