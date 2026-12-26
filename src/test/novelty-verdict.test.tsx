@@ -14,7 +14,15 @@ import { dedupePapers } from "@/lib/dedupe-papers";
 import { dedupeIndexed, partitionEvidence, scoreIndexed, summariseNovelty } from "@/lib/evidence";
 import { literatureOverlap } from "@/lib/novelty-score";
 import { attachVerdicts, type PaperPriorVerdict } from "@/lib/prior-verdicts";
-import { crossrefWorkUrl, extractDoi, parseCrossrefWork, type RegistryRecord } from "@/lib/registry";
+import {
+  crossrefUserAgent,
+  crossrefWorkUrl,
+  extractDoi,
+  parseCrossrefWork,
+  retryDelayMs,
+  shouldRetryStatus,
+  type RegistryRecord,
+} from "@/lib/registry";
 import type { EvidencePaper, NoveltyLabel } from "@/types/research";
 
 const ALL_VERDICTS: NoveltyLabel[] = [
@@ -149,6 +157,28 @@ describe("registry metadata", () => {
     expect(extractDoi("https://doi.org/10.26434/chemrxiv.15011459/v1")).toBe(
       "10.26434/chemrxiv.15011459/v1",
     );
+  });
+
+  it("retries the statuses Crossref throttles with, and nothing else", () => {
+    // A five-row batch came back 429 on almost every first attempt, which is
+    // what left rows unresolved and undeduplicated.
+    expect(shouldRetryStatus(429)).toBe(true);
+    expect(shouldRetryStatus(503)).toBe(true);
+    expect(shouldRetryStatus(404)).toBe(false);
+    expect(shouldRetryStatus(200)).toBe(false);
+  });
+
+  it("honours Retry-After, and backs off without it", () => {
+    expect(retryDelayMs("1", 0)).toBe(1000);
+    expect(retryDelayMs("90", 0)).toBe(2000); // capped
+    expect(retryDelayMs(null, 0)).toBe(500);
+    expect(retryDelayMs(null, 1)).toBe(1000);
+  });
+
+  it("identifies the client, with a contact when one is configured", () => {
+    expect(crossrefUserAgent()).toContain("novelty-quest/0.4");
+    expect(crossrefUserAgent()).not.toContain("mailto:");
+    expect(crossrefUserAgent("someone@example.org")).toContain("mailto:someone@example.org");
   });
 
   it("leaves the DOI separator literal in the Crossref request", () => {

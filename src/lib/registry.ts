@@ -111,18 +111,65 @@ export function crossrefWorkUrl(doi: string): string {
   return `${CROSSREF}/${doi.split("/").map(encodeURIComponent).join("/")}`;
 }
 
+/**
+ * Crossref throttles anonymous clients hard: in a five-row batch nearly every
+ * first attempt came back 429, which left rows with no title, author or
+ * preprint relation and so defeated deduplication. Identify the client, retry
+ * the throttled statuses, and allow for the 4-7s a bibliographic query can
+ * legitimately take, under a per-row budget so a slow registry cannot hold up
+ * the request.
+ */
+const REQUEST_TIMEOUT_MS = 8000;
+const ROW_BUDGET_MS = 12000;
+const MAX_ATTEMPTS = 3;
+const RETRY_STATUS = new Set([429, 502, 503, 504]);
+
+export function shouldRetryStatus(status: number): boolean {
+  return RETRY_STATUS.has(status);
+}
+
+/** Crossref's polite pool wants a contact; CROSSREF_MAILTO supplies one if set. */
+export function crossrefUserAgent(mailto?: string): string {
+  const contact = mailto?.trim();
+  const suffix = contact ? `; mailto:${contact}` : "";
+  return `novelty-quest/0.4 (+https://github.com/tammy357/novelty-quest${suffix})`;
+}
+
+export function retryDelayMs(retryAfterHeader: string | null, attempt: number): number {
+  const seconds = Number(retryAfterHeader);
+  if (Number.isFinite(seconds) && seconds > 0) return Math.min(seconds * 1000, 2000);
+  return Math.min(500 * (attempt + 1), 2000);
+}
+
+function configuredMailto(): string | undefined {
+  return typeof process !== "undefined" ? process.env?.CROSSREF_MAILTO : undefined;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function crossrefJson(url: string): Promise<Record<string, unknown> | undefined> {
-  try {
-    const response = await fetch(url, {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(6000),
-    });
-    if (!response.ok) return undefined;
-    const data = (await response.json()) as { message?: Record<string, unknown> };
-    return data.message;
-  } catch {
-    return undefined;
+  const deadline = Date.now() + ROW_BUDGET_MS;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return undefined;
+    try {
+      const response = await fetch(url, {
+        headers: { Accept: "application/json", "User-Agent": crossrefUserAgent(configuredMailto()) },
+        signal: AbortSignal.timeout(Math.min(REQUEST_TIMEOUT_MS, remaining)),
+      });
+      if (shouldRetryStatus(response.status) && attempt < MAX_ATTEMPTS - 1) {
+        await sleep(retryDelayMs(response.headers.get("retry-after"), attempt));
+        continue;
+      }
+      if (!response.ok) return undefined;
+      const data = (await response.json()) as { message?: Record<string, unknown> };
+      return data.message;
+    } catch {
+      if (attempt === MAX_ATTEMPTS - 1) return undefined;
+      await sleep(retryDelayMs(null, attempt));
+    }
   }
+  return undefined;
 }
 
 /** Resolve a search hit against Crossref by DOI, else by a strict title match. */
