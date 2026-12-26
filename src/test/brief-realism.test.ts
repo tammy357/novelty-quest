@@ -11,7 +11,8 @@ import {
   supplierFromCatalogueUrl,
 } from "@/lib/catalogue";
 import { detectGovernance } from "@/lib/governance";
-import { literatureOverlap, noveltyDecision, noveltyLabel } from "@/lib/novelty-score";
+import { literatureOverlap } from "@/lib/novelty-score";
+import { noveltyDecision } from "@/lib/novelty-verdict";
 import { listedPriceIsSourced, parseProductPage } from "@/lib/product-extract";
 import {
   deriveRoadmap,
@@ -76,7 +77,7 @@ describe("biological timescale", () => {
 });
 
 describe("novelty label", () => {
-  it("labels a well-studied claim as an exact match and glitter-mice as not found", () => {
+  it("scores a well-studied claim as closer to the literature than glitter-mice", () => {
     const studied = literatureOverlap(
       "Replacing sucrose with trehalose as a cryoprotectant will increase post-thaw viability of HeLa cells",
       [
@@ -94,18 +95,18 @@ describe("novelty label", () => {
       ],
     );
 
-    expect(noveltyLabel(studied, 3)).toBe("exact match");
-    expect(noveltyLabel(absurd, 0)).toBe("not found");
     expect(studied).toBeGreaterThan(absurd + 0.15);
   });
 
-  it("gates exact match behind a verified same-intervention paper", () => {
-    const gated = noveltyDecision({ overlap: 0.51, exactPapers: 0 });
-    expect(gated.label).toBe("similar work exists");
-    expect(gated.rule).toMatch(/gated/i);
-    const verified = noveltyDecision({ overlap: 0.12, exactPapers: 1 });
-    expect(verified.label).toBe("exact match");
-    expect(verified.rule).toMatch(/verified/);
+  it("ignores overlap and gates prior art on a row tagged 3 of 3", () => {
+    const row = { title: "A", url: "https://doi.org/10.1/a", tier: "peer-reviewed" as const };
+    const partial = noveltyDecision([{ ...row, sameIntervention: true, sameSystem: true, priorVerdict: "partial" }]);
+    expect(partial.label).toBe("Close prior art exists");
+    const exact = noveltyDecision([
+      { ...row, sameIntervention: true, sameSystem: true, sameEndpoint: true, priorVerdict: "exact" },
+    ]);
+    expect(exact.label).toBe("Prior art exists");
+    expect(exact.rule).toMatch(/3 of 3/);
   });
 });
 

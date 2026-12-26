@@ -13,12 +13,9 @@ import {
   pickCatalogueTargets,
 } from "../src/lib/catalogue";
 import { detectGovernance } from "../src/lib/governance";
-import {
-  blendNoveltyScore,
-  literatureNoveltyScore,
-  literatureOverlap,
-  noveltyDecision,
-} from "../src/lib/novelty-score";
+import { blendNoveltyScore } from "../src/lib/novelty-score";
+import { dedupeIndexed, partitionEvidence, scoreIndexed, summariseNovelty } from "../src/lib/evidence";
+import { lookupRegistryRecord } from "../src/lib/registry";
 import {
   SCORE_ASSUMPTION,
   coerceProvenance,
@@ -30,7 +27,6 @@ import {
 } from "../src/lib/provenance";
 import { fetchProductPageText, parseProductPage } from "../src/lib/product-extract";
 import { deriveRoadmap, markCriticalPath, roadmapLeadFromBudget } from "../src/lib/roadmap";
-import { classifySourceTier, sortPapersByTier } from "../src/lib/source-tier";
 import { buildSynthesisPrompt } from "../src/lib/synthesis-prompt";
 import { buildConfidencePrompt, parseConfidenceAssignment } from "../src/lib/confidence-pass";
 import {
@@ -39,10 +35,10 @@ import {
   hasLowConfidence,
 } from "../src/lib/generation-time";
 import {
+  MAX_JUDGED,
   attachVerdicts,
   buildPriorVerdictPrompt,
   isExactPrior,
-  isPartialPrior,
   parsePriorVerdicts,
 } from "../src/lib/prior-verdicts";
 
@@ -68,7 +64,7 @@ type EvidenceHit = {
   score?: number;
 };
 
-type PlanShape = Pick<ResearchResponse, "protocol" | "budget" | "rationale" | "failures"> & {
+type PlanShape = Pick<ResearchResponse, "protocol" | "budget" | "failures"> & {
   judgedScore?: number;
   directPriors?: number;
 };
@@ -134,12 +130,11 @@ export async function buildResearchBundle(
 
   const papers = await searchTavily(request.hypothesis, env.tavilyApiKey);
   const allowedUrls = new Set(papers.map((paper) => paper.url));
-  const scoringHits = papers.filter((paper) => {
-    const tier = classifySourceTier(paper.url);
-    return tier === "peer-reviewed" || tier === "preprint";
-  });
-  const overlap = literatureOverlap(request.hypothesis, scoringHits);
-  const literature = literatureNoveltyScore(request.hypothesis, scoringHits);
+  const contentByUrl = new Map(papers.map((paper) => [paper.url, paper.content]));
+  const { indexed, methodBackground } = partitionEvidence(papers);
+  const records = await Promise.all(indexed.map((hit) => lookupRegistryRecord(hit)));
+  const indexedPapers = dedupeIndexed(indexed, records);
+  const { overlap, literature } = scoreIndexed(request.hypothesis, indexedPapers, contentByUrl);
   const plan = await synthesizePlan(request.hypothesis, papers, env, allowedUrls);
 
   let protocol = applyBiologicalTimescale(request.hypothesis, plan.protocol);
@@ -169,19 +164,10 @@ export async function buildResearchBundle(
     protocol = forceHingeLow(protocol);
   }
 
-  const labelledPapers = sortPapersByTier(
-    papers.map(({ title, url, score: paperScore }) => ({
-      title,
-      url,
-      score: paperScore,
-      tier: classifySourceTier(url),
-    })),
-  );
-  const verdicts = await judgePaperPriors(request.hypothesis, papers, labelledPapers, env);
-  const papersWithVerdicts = attachVerdicts(labelledPapers, verdicts);
+  const verdicts = await judgePaperPriors(request.hypothesis, contentByUrl, indexedPapers, env);
+  const papersWithVerdicts = attachVerdicts(indexedPapers, verdicts);
   const exactPapers = verdicts.filter(isExactPrior).length;
-  const partialPapers = verdicts.filter(isPartialPrior).length;
-  const decision = noveltyDecision({ overlap, exactPapers, partialPapers });
+  const novelty = summariseNovelty(papersWithVerdicts);
   const score = blendNoveltyScore({
     literature,
     judged: plan.judgedScore,
@@ -199,12 +185,13 @@ export async function buildResearchBundle(
 
   return {
     score,
-    noveltyLabel: decision.label,
-    noveltyRule: decision.rule,
+    noveltyLabel: novelty.label,
+    noveltyRule: novelty.rule,
     overlap: Number(overlap.toFixed(2)),
-    rationale: plan.rationale,
+    rationale: novelty.rationale,
     scoreProvenance: estimated(SCORE_ASSUMPTION),
     papers: papersWithVerdicts,
+    methodBackground,
     protocol,
     governance,
     failures: plan.failures,
@@ -469,14 +456,16 @@ async function assignStepConfidence(
 
 async function judgePaperPriors(
   hypothesis: string,
-  hits: EvidenceHit[],
+  contentByUrl: Map<string, string>,
   papers: ResearchResponse["papers"],
   env: ServerEnv,
 ): Promise<ReturnType<typeof parsePriorVerdicts>> {
-  const promptPapers = papers.slice(0, 5).map((paper) => {
-    const hit = hits.find((entry) => entry.url === paper.url);
-    return { title: paper.title, url: paper.url, snippet: hit?.content ?? "" };
-  });
+  if (papers.length === 0) return [];
+  const promptPapers = papers.slice(0, MAX_JUDGED).map((paper) => ({
+    title: paper.title,
+    url: paper.url,
+    snippet: contentByUrl.get(paper.url) ?? "",
+  }));
   const parsed = await modelJson(buildPriorVerdictPrompt(hypothesis, promptPapers), env, 900);
   if (!parsed) return parsePriorVerdicts({}, papers);
   return parsePriorVerdicts(parsed, papers);
@@ -502,7 +491,6 @@ function parsePlan(raw: string, allowedUrls: Set<string>): PlanShape {
 
   const judged = Number(novelty.score ?? parsed.score);
   const direct = Number(novelty.directPriors ?? parsed.directPriors);
-  const rationale = String(novelty.rationale ?? parsed.rationale ?? "").trim();
   const protocol = normalizeProtocol(parsed.protocol, allowedUrls);
   const stepTitles = protocol.map((step) => step.title);
   const failures = asArray(parsed.failures ?? parsed.failureModes)
@@ -512,7 +500,6 @@ function parsePlan(raw: string, allowedUrls: Set<string>): PlanShape {
   return {
     judgedScore: Number.isFinite(judged) ? judged : undefined,
     directPriors: Number.isFinite(direct) ? direct : undefined,
-    rationale: rationale || undefined,
     protocol,
     failures,
     budget: normalizeBudget(parsed.budget, allowedUrls),

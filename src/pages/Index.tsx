@@ -38,8 +38,16 @@ const Index = () => {
     noveltyRule?: string;
     overlap: number;
     papers: EvidencePaper[];
-    rationale?: string;
-  }>({ score: 0, noveltyLabel: "not found", overlap: 0, papers: [] });
+    methodBackground: EvidencePaper[];
+    rationale: string;
+  }>({
+    score: 0,
+    noveltyLabel: "No overlapping work retrieved",
+    overlap: 0,
+    papers: [],
+    methodBackground: [],
+    rationale: "",
+  });
 
   const [protocolSteps, setProtocolSteps] = useState<ProtocolStep[]>([]);
   const [budgetItems, setBudgetItems] = useState<BudgetItem[]>([]);
@@ -63,6 +71,7 @@ const Index = () => {
       overlap: noveltyData.overlap,
       rationale: noveltyData.rationale,
       papers: noveltyData.papers,
+      methodBackground: noveltyData.methodBackground,
       protocol: protocolSteps,
       governance,
       failures,
@@ -121,6 +130,7 @@ const Index = () => {
         noveltyRule: bundle.noveltyRule,
         overlap: bundle.overlap,
         papers: bundle.papers,
+        methodBackground: bundle.methodBackground ?? [],
         rationale: bundle.rationale,
       });
       setProtocolSteps(bundle.protocol);
@@ -175,6 +185,7 @@ const Index = () => {
                 noveltyRule={noveltyData.noveltyRule}
                 overlap={noveltyData.overlap}
                 papers={noveltyData.papers}
+                methodBackground={noveltyData.methodBackground}
                 hypothesis={activeHypothesis}
                 rationale={noveltyData.rationale}
                 scoreProvenance={report.scoreProvenance}

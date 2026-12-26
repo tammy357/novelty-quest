@@ -2,6 +2,7 @@ import { budgetRange, budgetTotal } from "@/lib/budget-range";
 import { convertFromBase, currencyLabel, formatListedMoney, formatMoney, type RateTable } from "@/lib/currency";
 import { durationToHours, formatWorkingDuration } from "@/lib/duration";
 import { getNoveltyVerdict } from "@/lib/novelty";
+import { buildNoveltyRationale, registryByline, tagSummary } from "@/lib/novelty-verdict";
 import { budgetFields, estimated } from "@/lib/provenance";
 import { sourceTierLabel } from "@/lib/source-tier";
 import type {
@@ -28,6 +29,7 @@ export interface ResearchReport {
   rationale?: string;
   scoreProvenance: Provenance;
   papers: EvidencePaper[];
+  methodBackground?: EvidencePaper[];
   protocol: ProtocolStep[];
   governance: GovernanceNotice | null;
   failures: FailureMode[];
@@ -130,6 +132,15 @@ export function reportFilename(report: ResearchReport, extension: string): strin
   return `${slug}-${stamp}.${extension}`;
 }
 
+function evidenceLine(paper: EvidencePaper): string {
+  const meta = [
+    registryByline(paper),
+    paper.tier ? sourceTierLabel(paper.tier) : "unindexed web",
+    tagSummary(paper),
+  ].filter(Boolean);
+  return `[${paper.title}](${paper.url}) — ${meta.join(" — ")}`;
+}
+
 export function toMarkdown(report: ResearchReport): string {
   const verdict = getNoveltyVerdict(report.noveltyLabel);
   const range = budgetRange(report.budget);
@@ -159,11 +170,7 @@ export function toMarkdown(report: ResearchReport): string {
   );
   lines.push(factLine("Prior works indexed", String(report.papers.length), { kind: "sourced" }));
   lines.push("");
-  lines.push(verdict.description);
-  if (report.rationale) {
-    lines.push("");
-    lines.push(report.rationale);
-  }
+  lines.push(report.rationale || buildNoveltyRationale(report.papers));
   if (report.scoreProvenance?.assumption) {
     lines.push("");
     lines.push(`*${report.scoreProvenance.assumption}*`);
@@ -175,18 +182,17 @@ export function toMarkdown(report: ResearchReport): string {
   if (report.papers.length > 0) {
     lines.push("## 2. Evidence base");
     lines.push("");
-    report.papers.forEach((paper, i) => {
-      const tier = paper.tier ? sourceTierLabel(paper.tier) : "unindexed web";
-      const prior =
-        paper.priorVerdict === "exact"
-          ? "exact prior (same intervention, system, and endpoint)"
-          : paper.priorVerdict === "partial"
-            ? `partial — intervention ${paper.sameIntervention ? "yes" : "no"}, system ${paper.sameSystem ? "yes" : "no"}, endpoint ${paper.sameEndpoint ? "yes" : "no"}`
-            : paper.priorVerdict === "no"
-              ? "not the same intervention, system, and endpoint"
-              : "";
-      lines.push(`${i + 1}. [${paper.title}](${paper.url}) — ${tier}${prior ? ` — ${prior}` : ""}`);
-    });
+    report.papers.forEach((paper, i) => lines.push(`${i + 1}. ${evidenceLine(paper)}`));
+    lines.push("");
+  }
+
+  const background = report.methodBackground ?? [];
+  if (background.length > 0) {
+    lines.push("### Method background");
+    lines.push("");
+    lines.push("Not indexed literature; excluded from the prior-works count and the overlap score.");
+    lines.push("");
+    background.forEach((paper) => lines.push(`- ${evidenceLine(paper)}`));
     lines.push("");
   }
 
@@ -350,6 +356,8 @@ export function toJson(report: ResearchReport): string {
       generatedAt: report.generatedAt.toISOString(),
       novelty: {
         label: report.noveltyLabel,
+        rule: report.noveltyRule,
+        rationale: report.rationale || buildNoveltyRationale(report.papers),
         overlap: report.overlap,
         status: verdict.status,
         recommendation: verdict.recommendation,
@@ -357,6 +365,7 @@ export function toJson(report: ResearchReport): string {
         provenance: report.scoreProvenance,
       },
       evidence: report.papers,
+      methodBackground: report.methodBackground ?? [],
       governance: report.governance,
       protocol: report.protocol,
       failures: report.failures,

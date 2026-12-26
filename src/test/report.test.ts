@@ -9,7 +9,7 @@ const report = (over: Partial<ResearchReport> = {}): ResearchReport => ({
   reference: "RX-2207",
   generatedAt: new Date("2026-08-31T12:00:00Z"),
   score: 20,
-  noveltyLabel: "similar work exists",
+  noveltyLabel: "Adjacent work exists",
   overlap: 0.31,
   scoreProvenance: estimated("Blend of retrieval overlap and model judgment."),
   papers: [{ title: "A prior paper", url: "https://example.org/paper", tier: "unindexed" }],

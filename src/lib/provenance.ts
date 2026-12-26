@@ -14,7 +14,7 @@ export const DEFAULT_ESTIMATE_ASSUMPTION =
   "Model estimate; not taken from a retrieved document.";
 
 export const SCORE_ASSUMPTION =
-  "Overlap is 0.7× the strongest retrieved hit + 0.3× the mean of the top three (each hit 0.65× engine score + 0.35× token Jaccard), using peer-reviewed and preprint sources only. Unindexed web and repository uploads are excluded from the prior-art score. Exact match requires ≥1 paper verified as testing the same intervention, system, and endpoint; overlap ≥ 0.40 alone does not suffice.";
+  "Overlap is 0.7× the strongest retrieved hit + 0.3× the mean of the top three (each hit 0.65× engine score + 0.35× token Jaccard), using peer-reviewed and preprint sources only, after preprint and journal versions of one work are collapsed. Unindexed web and repository uploads are excluded from the prior-art score and count. The verdict comes only from the per-row intervention, system and endpoint tags, never from overlap.";
 
 export const PROVENANCE_KEY =
   "† sourced from retrieved literature · * estimate (assumption follows the value)";

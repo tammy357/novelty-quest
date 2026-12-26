@@ -6,7 +6,7 @@ Novelty Quest is an AI-assisted research workbench. Pose a scientific hypothesis
 
 One inquiry fills the brief. The OsNAC2 / dCas9-p300 example below is a live run.
 
-**Novelty and evidence.** A three-state prior-art label (not found / similar work exists / exact match) plus literature overlap. Exact match is gated on a per-paper yes for the same intervention, system, and endpoint. Unindexed web sources are excluded from that score.
+**Novelty and evidence.** One prior-art verdict derived only from each indexed source's intervention / system / endpoint tags (Prior art exists · Close prior art exists · Adjacent work exists · No overlapping work retrieved), plus literature overlap. The rationale is a fixed template over those tags and registry (Crossref) title, author and year — never model-written. Preprint and journal versions are collapsed before scoring; unindexed web pages are listed as method background, outside the count and the score.
 
 ![Novelty signal with per-paper verdicts](docs/screenshots/novelty-and-evidence.png)
 
