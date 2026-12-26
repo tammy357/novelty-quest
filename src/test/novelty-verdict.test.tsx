@@ -14,7 +14,7 @@ import { dedupePapers } from "@/lib/dedupe-papers";
 import { dedupeIndexed, partitionEvidence, scoreIndexed, summariseNovelty } from "@/lib/evidence";
 import { literatureOverlap } from "@/lib/novelty-score";
 import { attachVerdicts, type PaperPriorVerdict } from "@/lib/prior-verdicts";
-import { extractDoi, parseCrossrefWork, type RegistryRecord } from "@/lib/registry";
+import { crossrefWorkUrl, extractDoi, parseCrossrefWork, type RegistryRecord } from "@/lib/registry";
 import type { EvidencePaper, NoveltyLabel } from "@/types/research";
 
 const ALL_VERDICTS: NoveltyLabel[] = [
@@ -149,6 +149,18 @@ describe("registry metadata", () => {
     expect(extractDoi("https://doi.org/10.26434/chemrxiv.15011459/v1")).toBe(
       "10.26434/chemrxiv.15011459/v1",
     );
+  });
+
+  it("leaves the DOI separator literal in the Crossref request", () => {
+    // Crossref 404s on a percent-encoded slash, which left every DOI lookup
+    // falling through to the title search and preprint pairs undeduplicated.
+    expect(crossrefWorkUrl("10.64898/2026.04.07.716910")).toBe(
+      "https://api.crossref.org/works/10.64898/2026.04.07.716910",
+    );
+    expect(crossrefWorkUrl("10.26434/chemrxiv.15011459/v1")).toBe(
+      "https://api.crossref.org/works/10.26434/chemrxiv.15011459/v1",
+    );
+    expect(crossrefWorkUrl("10.1002/pro 70800")).toContain("pro%2070800");
   });
 
   it("reads first-author surname, year, and preprint links from a Crossref work", () => {

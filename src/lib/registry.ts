@@ -102,6 +102,15 @@ export function titlesMatch(a: string, b: string): boolean {
   return jaccard(tokenize(a), tokenize(b)) >= TITLE_MATCH;
 }
 
+/**
+ * Crossref serves /works/<doi> with the DOI's slash literal and 404s on a
+ * percent-encoded one, so encode each segment and rejoin rather than encoding
+ * the whole identifier.
+ */
+export function crossrefWorkUrl(doi: string): string {
+  return `${CROSSREF}/${doi.split("/").map(encodeURIComponent).join("/")}`;
+}
+
 async function crossrefJson(url: string): Promise<Record<string, unknown> | undefined> {
   try {
     const response = await fetch(url, {
@@ -120,7 +129,7 @@ async function crossrefJson(url: string): Promise<Record<string, unknown> | unde
 export async function lookupRegistryRecord(hit: { title: string; url: string }): Promise<RegistryRecord | undefined> {
   const doi = extractDoi(hit.url);
   if (doi) {
-    const work = await crossrefJson(`${CROSSREF}/${encodeURIComponent(doi)}`);
+    const work = await crossrefJson(crossrefWorkUrl(doi));
     const record = work ? parseCrossrefWork(work) : undefined;
     if (record) return record;
   }
