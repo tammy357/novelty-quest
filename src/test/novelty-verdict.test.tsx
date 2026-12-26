@@ -378,3 +378,30 @@ describe("acceptance: Co2+ nanoDSF hypothesis", () => {
     }
   });
 });
+
+describe("deduplication without registry metadata", () => {
+  const WILEY =
+    "Global analysis of thermal and chemical denaturation using <scp>CheMelt</scp> : Thermodynamic dissection of highly thermostable de novo designed proteins";
+  const BIORXIV =
+    "Global analysis of thermal and chemical denaturation using CheMelt: Thermodynamic dissection of highly thermostable de novo designed proteins";
+
+  it("collapses a preprint beside its journal version when Crossref refused the lookup", () => {
+    // The live failure: the bioRxiv row came back throttled, so it had no DOI
+    // relation and no author, and sat in the list as a second Lampinen entry.
+    const out = dedupePapers([
+      { title: WILEY, url: "https://onlinelibrary.wiley.com/doi/10.1002/pro.70800", tier: "peer-reviewed", doi: "10.1002/pro.70800", firstAuthor: "Lampinen", year: 2026 },
+      { title: BIORXIV, url: "https://www.biorxiv.org/content/10.64898/2026.04.07.716910v3.full-text", tier: "preprint" },
+    ]);
+    expect(out).toHaveLength(1);
+    expect(out[0].tier).toBe("peer-reviewed");
+    expect(out[0].alsoOn).toBe("bioRxiv");
+  });
+
+  it("does not merge short titles that happen to match", () => {
+    const out = dedupePapers([
+      { title: "Supplementary material", url: "https://example.org/a", tier: "peer-reviewed" },
+      { title: "Supplementary material", url: "https://example.org/b", tier: "peer-reviewed" },
+    ]);
+    expect(out).toHaveLength(2);
+  });
+});
