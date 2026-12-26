@@ -42,14 +42,27 @@ export function preprintServerName(paper: EvidencePaper): string {
   return "a preprint server";
 }
 
+/**
+ * Enough words that two rows sharing a normalised title are the same work
+ * rather than a pair of generic ones ("Methods", "Supplementary material").
+ */
+const TITLE_ONLY_MIN_WORDS = 8;
+
 function keysFor(paper: DedupeCandidate): string[] {
   const keys: string[] = [];
   if (paper.doi) keys.push(`doi:${paper.doi}`);
   for (const related of paper.relatedDois ?? []) keys.push(`doi:${related}`);
+  const title = normaliseTitle(paper.title);
   if (paper.firstAuthor) {
-    const title = normaliseTitle(paper.title);
     const surname = normaliseSurname(paper.firstAuthor);
     if (title && surname) keys.push(`title:${title}|${surname}`);
+  }
+  // Grouping must not depend on the registry answering. Crossref throttles
+  // anonymous clients, and a row it refuses arrives with no author to key on,
+  // which is what left a preprint sitting beside its journal version on live
+  // runs. A long title that normalises identically is enough on its own.
+  if (title.split(" ").filter(Boolean).length >= TITLE_ONLY_MIN_WORDS) {
+    keys.push(`title:${title}`);
   }
   return keys;
 }
