@@ -158,6 +158,9 @@ export function toMarkdown(report: ResearchReport): string {
   lines.push("† sourced from retrieved literature · * estimate (assumption follows the value)");
   lines.push("");
   lines.push(`- **Prior art:** ${verdict.label}`);
+  if (verdict.searchNote) {
+    lines.push(`- **Search confidence:** low. ${verdict.searchNote}`);
+  }
   if (report.noveltyRule) {
     lines.push(`- **Rule fired:** ${report.noveltyRule}`);
   }
@@ -361,6 +364,7 @@ export function toJson(report: ResearchReport): string {
         overlap: report.overlap,
         status: verdict.status,
         recommendation: verdict.recommendation,
+        searchNote: verdict.searchNote,
         priorsIndexed: report.papers.length,
         provenance: report.scoreProvenance,
       },

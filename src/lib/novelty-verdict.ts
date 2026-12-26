@@ -4,7 +4,11 @@ export type OverlapDimension = "intervention" | "system" | "endpoint";
 
 const DIMENSIONS: OverlapDimension[] = ["intervention", "system", "endpoint"];
 
-/** §02 text may never claim what a paper found, measured, concluded, or failed to test. */
+/**
+ * §02 text may never claim what a paper found, measured, concluded, or failed
+ * to test. Match it against template text only: registry titles are quoted
+ * data and may legitimately contain these words.
+ */
 export const FINDING_CLAIM =
   /\b(reports?|found|shows?|demonstrates?|concludes?|observed|(did|does) not test)\b/i;
 
@@ -85,11 +89,26 @@ function citation(paper: EvidencePaper): string {
   return byline ? `${title} (${byline})` : title;
 }
 
+const REGISTRY_PLACEHOLDER = "{title} ({first_author} {year})";
+
 /**
  * Template-only rationale: counts, the verdict, which dimensions matched, and
  * registry title / author / year. Nothing about what any paper found.
  */
 export function buildNoveltyRationale(papers: EvidencePaper[]): string {
+  return composeRationale(papers, citation);
+}
+
+/** The rationale with registry fields left as placeholders; the only text the guard judges. */
+export function rationaleTemplateText(papers: EvidencePaper[]): string {
+  return composeRationale(papers, () => REGISTRY_PLACEHOLDER);
+}
+
+export function rationaleHasFindingClaim(papers: EvidencePaper[]): boolean {
+  return containsFindingClaim(rationaleTemplateText(papers));
+}
+
+function composeRationale(papers: EvidencePaper[], cite: (paper: EvidencePaper) => string): string {
   const verdict = deriveNoveltyVerdict(papers);
   const overlapping = papers.filter((paper) => matchCount(paper) > 0);
   const n = overlapping.length;
@@ -104,8 +123,8 @@ export function buildNoveltyRationale(papers: EvidencePaper[]): string {
     const unmatched = DIMENSIONS.filter((dimension) => !matched.includes(dimension));
     parts.push(
       unmatched.length > 0
-        ? `The closest is ${citation(closest)}, which shares ${joinDimensions(matched)} but not ${joinDimensions(unmatched)}.`
-        : `The closest is ${citation(closest)}, which shares ${joinDimensions(matched)}.`,
+        ? `The closest is ${cite(closest)}, which shares ${joinDimensions(matched)} but not ${joinDimensions(unmatched)}.`
+        : `The closest is ${cite(closest)}, which shares ${joinDimensions(matched)}.`,
     );
   }
 

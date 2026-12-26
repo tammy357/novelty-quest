@@ -1,6 +1,11 @@
 import type { NoveltyLabel } from "@/types/research";
 
-export type NoveltyStatus = "red" | "amber" | "green";
+/**
+ * Tone signals confidence in the search, not desirability of the answer:
+ * every verdict backed by retrieved tags is neutral, and an empty result —
+ * the outcome to trust least — is flagged.
+ */
+export type NoveltyStatus = "neutral" | "low-confidence";
 
 export interface NoveltyVerdict {
   status: NoveltyStatus;
@@ -8,28 +13,32 @@ export interface NoveltyVerdict {
   label: NoveltyLabel;
   /** What the reader should do next given this verdict. */
   recommendation: string;
+  /** Shown under the badge when the search itself is the weak link. */
+  searchNote?: string;
 }
 
 const PRESENTATION: Record<NoveltyLabel, Omit<NoveltyVerdict, "label">> = {
   "Prior art exists": {
-    status: "red",
+    status: "neutral",
     recommendation:
       "Differentiate before committing resources: change the target variable, material system, or measurement regime so the study no longer shares all three dimensions with the closest source.",
   },
   "Close prior art exists": {
-    status: "amber",
+    status: "neutral",
     recommendation:
       "Position the study against the closest sources below and sharpen the claim around the dimension they do not share.",
   },
   "Adjacent work exists": {
-    status: "amber",
+    status: "neutral",
     recommendation:
       "Use the adjacent sources below for methods and controls, and run a targeted database search for closer prior art before starting work.",
   },
   "No overlapping work retrieved": {
-    status: "green",
+    status: "low-confidence",
     recommendation:
-      "Proceed. Pre-register the protocol, run a targeted database search for prior art, and secure reagent lead times early.",
+      "Treat this as a gap in the search, not as evidence of novelty, until a wider search agrees.",
+    searchNote:
+      "Widen the query: search the intervention, system and endpoint separately and with synonyms before relying on this result.",
   },
 };
 
