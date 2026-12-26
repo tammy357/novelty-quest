@@ -1,33 +1,32 @@
 import { AlertTriangle, BookOpen, Network } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { getNoveltyVerdict } from "@/lib/novelty";
+import { getNoveltyVerdict, type NoveltyStatus } from "@/lib/novelty";
 import { buildNoveltyRationale, registryByline, tagSummary } from "@/lib/novelty-verdict";
 import { ProvenanceKey, ProvenanceMark } from "@/components/dashboard/ProvenanceMark";
 import { sourceTierLabel } from "@/lib/source-tier";
 import type { EvidencePaper, NoveltyLabel, Provenance } from "@/types/research";
 
-const config = {
-  red: {
-    color: "signal-red",
-    grad: "var(--gradient-signal-r)",
-    dotClass: "bg-signal-red",
-    textClass: "text-signal-red",
-    warningClass: "bg-signal-red/10 border-signal-red/30",
+const config: Record<NoveltyStatus, {
+  color: string;
+  grad: string;
+  dotClass: string;
+  textClass: string;
+  warningClass: string;
+}> = {
+  neutral: {
+    color: "ink",
+    grad: "var(--gradient-neutral)",
+    dotClass: "bg-ink",
+    textClass: "text-ink",
+    warningClass: "bg-ink/5 border-ink/20",
   },
-  amber: {
+  "low-confidence": {
     color: "signal-amber",
     grad: "var(--gradient-signal-a)",
     dotClass: "bg-signal-amber",
     textClass: "text-signal-amber",
     warningClass: "bg-signal-amber/10 border-signal-amber/30",
-  },
-  green: {
-    color: "signal-green",
-    grad: "var(--gradient-signal-g)",
-    dotClass: "bg-signal-green",
-    textClass: "text-signal-green",
-    warningClass: "bg-signal-green/10 border-signal-green/30",
   },
 };
 
@@ -115,6 +114,9 @@ export const NoveltySignal = ({
                 {isIdle ? "IDLE — Awaiting Inquiry" : verdict.label}
               </span>
             </div>
+            {!isIdle && verdict.searchNote && (
+              <p className={cn("mb-3 text-xs", c.textClass)}>{verdict.searchNote}</p>
+            )}
             <p className="font-display text-2xl leading-tight text-ink mb-4">
               {hypothesis ? `“${hypothesis}”` : "Pose a hypothesis to score its novelty."}
             </p>

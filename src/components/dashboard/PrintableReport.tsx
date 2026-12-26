@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { ProvenanceKey, ProvenanceMark } from "@/components/dashboard/ProvenanceMark";
-import { getNoveltyVerdict } from "@/lib/novelty";
+import { getNoveltyVerdict, type NoveltyStatus } from "@/lib/novelty";
 import { buildNoveltyRationale, registryByline, tagSummary } from "@/lib/novelty-verdict";
 import {
   budgetByCategory,
@@ -15,10 +15,9 @@ import { currencyLabel, formatListedMoney } from "@/lib/currency";
 import { estimated, budgetFields, BUDGET_FIELD_DEFAULT, PROTOCOL_DURATION_DEFAULT } from "@/lib/provenance";
 import { sourceTierLabel } from "@/lib/source-tier";
 
-const STATUS_INK: Record<string, string> = {
-  red: "#c2192b",
-  amber: "#f59e0b",
-  green: "#2b8a5a",
+const STATUS_INK: Record<NoveltyStatus, string> = {
+  neutral: "#1a1f2b",
+  "low-confidence": "#f59e0b",
 };
 
 const Section = ({
@@ -92,6 +91,11 @@ export const PrintableReport = ({ report }: { report: ResearchReport }) => {
             >
               {verdict.label}
             </div>
+            {verdict.searchNote && (
+              <p className="mt-[1mm] text-[9.5pt] leading-[1.4]" style={{ color: accent }}>
+                {verdict.searchNote}
+              </p>
+            )}
             <p className="mt-[1.5mm] text-[10.5pt] leading-[1.5]">
               {report.rationale || buildNoveltyRationale(report.papers)}
             </p>

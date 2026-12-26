@@ -7,6 +7,8 @@ import {
   containsFindingClaim,
   deriveNoveltyVerdict,
   noveltyDecision,
+  rationaleHasFindingClaim,
+  rationaleTemplateText,
 } from "@/lib/novelty-verdict";
 import { dedupePapers } from "@/lib/dedupe-papers";
 import { dedupeIndexed, partitionEvidence, scoreIndexed, summariseNovelty } from "@/lib/evidence";
@@ -80,15 +82,45 @@ describe("derived novelty verdict", () => {
       [row({ sameIntervention: true, sameSystem: true, sameEndpoint: true })],
     ];
     for (const papers of samples) {
-      expect(containsFindingClaim(buildNoveltyRationale(papers))).toBe(false);
+      expect(rationaleHasFindingClaim(papers)).toBe(false);
       expect(containsFindingClaim(noveltyDecision(papers).rule)).toBe(false);
     }
     for (const label of ALL_VERDICTS) {
-      expect(containsFindingClaim(getNoveltyVerdict(label).recommendation)).toBe(false);
-      expect(getNoveltyVerdict(label).label).toBe(label);
+      const verdict = getNoveltyVerdict(label);
+      expect(containsFindingClaim(verdict.recommendation)).toBe(false);
+      expect(containsFindingClaim(verdict.searchNote ?? "")).toBe(false);
+      expect(verdict.label).toBe(label);
     }
     expect(containsFindingClaim("Lampinen 2026 reports a Co2+ effect")).toBe(true);
     expect(containsFindingClaim("it does not test nanoDSF")).toBe(true);
+  });
+
+  it("judges only template text, so a registry title containing a banned word cannot trip the guard", () => {
+    const papers = [
+      row({
+        title: "Cobalt shows a stabilising effect that was not observed with zinc",
+        firstAuthor: "Reports",
+        year: 2021,
+        sameSystem: true,
+      }),
+    ];
+    expect(buildNoveltyRationale(papers)).toContain("Cobalt shows a stabilising effect");
+    expect(rationaleTemplateText(papers)).not.toContain("Cobalt");
+    expect(rationaleTemplateText(papers)).toContain("{title} ({first_author} {year})");
+    expect(rationaleHasFindingClaim(papers)).toBe(false);
+  });
+});
+
+describe("badge tone", () => {
+  it("signals search confidence, not desirability: only an empty result is flagged", () => {
+    for (const label of ALL_VERDICTS.filter((l) => l !== "No overlapping work retrieved")) {
+      expect(getNoveltyVerdict(label).status).toBe("neutral");
+      expect(getNoveltyVerdict(label).searchNote).toBeUndefined();
+    }
+    const empty = getNoveltyVerdict("No overlapping work retrieved");
+    expect(empty.status).toBe("low-confidence");
+    expect(empty.searchNote).toMatch(/widen the query/i);
+    expect(empty.recommendation).not.toMatch(/proceed/i);
   });
 });
 
@@ -225,6 +257,7 @@ describe("acceptance: Co2+ nanoDSF hypothesis", () => {
   });
 
   it("b. rationale matches none of the banned verbs", () => {
+    expect(rationaleHasFindingClaim(papers)).toBe(false);
     expect(containsFindingClaim(novelty.rationale)).toBe(false);
     expect(novelty.rationale).toBe(
       "Adjacent work exists. 3 indexed sources share at least one of intervention, system or endpoint with this hypothesis. " +
